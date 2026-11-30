@@ -72,7 +72,8 @@ export function GlobalModals({ app }: { app: any }) {
       {app.inspectingSubmission && (
         <SubmissionInspectorModal
           inspectingSubmission={app.inspectingSubmission}
-          onClose={() => app.setInspectingSubmission(null)}
+          initialInspectMode={app.inspectingSubmissionMode || 'current'}
+          onClose={() => app.openInspectingSubmission(null, 'current')}
           filteredList={app.submissions || []}
           onSelectSubmission={(sub) => app.setInspectingSubmission(sub)}
           verifySubmission={(id, status, note, reason) => app.verifySubmission(id, status, note, reason)}

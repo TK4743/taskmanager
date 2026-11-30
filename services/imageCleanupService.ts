@@ -33,11 +33,21 @@ export async function cleanupOnlyTaskScreenshots() {
     let purgedCount = 0;
     for (const row of result.rows) {
       if (row.cloudinary_public_id) {
-        try {
-          // Delete screenshot asset from Cloudinary CDN
-          await cloudinary.uploader.destroy(row.cloudinary_public_id);
-        } catch (cloudinaryErr) {
-          console.error(`[Image Cleanup] Error deleting Cloudinary public_id ${row.cloudinary_public_id}:`, cloudinaryErr);
+        // Keep Cloudinary asset if a recent (<30d) rejection snapshot still references it
+        const activeSnap = await pool.query(`
+          SELECT 1 FROM submission_reviews
+          WHERE snapshot_cloudinary_public_id = $1
+            AND created_at >= NOW() - INTERVAL '30 days'
+          LIMIT 1
+        `, [row.cloudinary_public_id]);
+
+        if (activeSnap.rows.length === 0) {
+          try {
+            // Delete screenshot asset from Cloudinary CDN
+            await cloudinary.uploader.destroy(row.cloudinary_public_id);
+          } catch (cloudinaryErr) {
+            console.error(`[Image Cleanup] Error deleting Cloudinary public_id ${row.cloudinary_public_id}:`, cloudinaryErr);
+          }
         }
 
         // Clear public_id & update screenshot_url in task_submissions table ONLY
@@ -51,6 +61,43 @@ export async function cleanupOnlyTaskScreenshots() {
 
         purgedCount++;
       }
+    }
+
+    // Also purge rejected snapshot proofs older than 30 days (when not still active on task_submissions)
+    try {
+      const snapResult = await pool.query(`
+        SELECT sr.id, sr.snapshot_cloudinary_public_id
+        FROM submission_reviews sr
+        JOIN task_submissions ts ON sr.submission_id = ts.id
+        JOIN tasks t ON ts.task_id = t.id
+        WHERE sr.snapshot_cloudinary_public_id IS NOT NULL
+          AND sr.created_at < NOW() - INTERVAL '30 days'
+          AND (t.deadline IS NULL OR t.deadline < NOW() - INTERVAL '30 days')
+      `);
+      for (const row of snapResult.rows) {
+        if (row.snapshot_cloudinary_public_id) {
+          const stillActive = await pool.query(
+            `SELECT 1 FROM task_submissions WHERE cloudinary_public_id = $1 LIMIT 1`,
+            [row.snapshot_cloudinary_public_id]
+          );
+          if (stillActive.rows.length === 0) {
+            try {
+              await cloudinary.uploader.destroy(row.snapshot_cloudinary_public_id);
+            } catch (cloudinaryErr) {
+              console.error(`[Image Cleanup] Error deleting snapshot Cloudinary public_id ${row.snapshot_cloudinary_public_id}:`, cloudinaryErr);
+            }
+          }
+          await pool.query(`
+            UPDATE submission_reviews
+            SET snapshot_screenshot_url = 'PURGED_EXPIRED_30D',
+                snapshot_cloudinary_public_id = NULL
+            WHERE id = $1
+          `, [row.id]);
+          purgedCount++;
+        }
+      }
+    } catch (snapErr) {
+      console.error('[Image Cleanup Error for Rejection Snapshots]:', snapErr);
     }
 
     // Also purge team_submissions proof screenshots older than 30 days

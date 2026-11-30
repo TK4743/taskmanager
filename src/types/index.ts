@@ -182,6 +182,10 @@ export interface Submission {
   last_rejection_reason?: string | null;
   last_rejected_at?: string | null;
   last_rejected_by_name?: string | null;
+  last_rejected_screenshot_url?: string | null;
+  last_rejected_original_filename?: string | null;
+  last_rejected_custom_field_value?: string | null;
+  last_rejected_submitted_at?: string | null;
   submitted_at: string;
   verified_at?: string;
   resubmission_count?: number;

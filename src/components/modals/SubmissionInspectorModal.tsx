@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   AlertTriangle, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCw,
   Maximize2, Copy, Check, FileDown, ExternalLink, X, FileText, Download,
@@ -12,6 +12,7 @@ import type { ProofPreviewData } from './ProofPreviewModal';
 
 export interface SubmissionInspectorModalProps {
   inspectingSubmission: Submission | null;
+  initialInspectMode?: 'current' | 'rejected';
   onClose: () => void;
   filteredList: Submission[];
   onSelectSubmission: (submission: Submission) => void;
@@ -22,6 +23,7 @@ export interface SubmissionInspectorModalProps {
 
 export function SubmissionInspectorModal({
   inspectingSubmission,
+  initialInspectMode = 'current',
   onClose,
   filteredList,
   onSelectSubmission,
@@ -31,23 +33,61 @@ export function SubmissionInspectorModal({
 }: SubmissionInspectorModalProps) {
   const [inspectingProofZoom, setInspectingProofZoom] = useState(1);
   const [inspectingProofRotation, setInspectingProofRotation] = useState(0);
-  const [inspectingCopied, setInspectingCopied] = useState(false);
+  const [inspectingCopied, setInspectingCopied] = useState<string | boolean>(false);
   const [verificationNote, setVerificationNote] = useState('');
+
+  useEffect(() => {
+    setInspectingProofZoom(1);
+    setInspectingProofRotation(0);
+  }, [inspectingSubmission?.id, initialInspectMode]);
 
   if (!inspectingSubmission) return null;
 
-  const currentIndex = filteredList.findIndex(s => String(s.id) === String(inspectingSubmission.id));
+  const hasRejectionHistory = Boolean(
+    inspectingSubmission.status === 'REJECTED' ||
+    inspectingSubmission.was_rejected ||
+    (inspectingSubmission.rejection_reason && inspectingSubmission.rejection_reason.trim()) ||
+    (inspectingSubmission.last_rejection_reason && inspectingSubmission.last_rejection_reason.trim()) ||
+    Number(inspectingSubmission.rejection_count || 0) > 0
+  );
+  const isShowingRejectedSnapshot = initialInspectMode === 'rejected' && inspectingSubmission.status !== 'REJECTED' && hasRejectionHistory;
+  const isRejectedView = initialInspectMode === 'rejected' || inspectingSubmission.status === 'REJECTED';
+
+  const effectiveList = isRejectedView
+    ? filteredList.filter(s =>
+        s.status === 'REJECTED' ||
+        Boolean(s.was_rejected) ||
+        Boolean(s.rejection_reason && s.rejection_reason.trim()) ||
+        Boolean(s.last_rejection_reason && s.last_rejection_reason.trim()) ||
+        Number(s.rejection_count || 0) > 0
+      )
+    : filteredList;
+
+  const activeUrl = isShowingRejectedSnapshot
+    ? (inspectingSubmission.last_rejected_screenshot_url || '')
+    : inspectingSubmission.screenshot_url;
+  const activeFilename = isShowingRejectedSnapshot
+    ? (inspectingSubmission.last_rejected_original_filename || undefined)
+    : inspectingSubmission.original_filename;
+  const activeSubmittedAt = isShowingRejectedSnapshot
+    ? (inspectingSubmission.last_rejected_submitted_at || inspectingSubmission.last_rejected_at || inspectingSubmission.submitted_at)
+    : inspectingSubmission.submitted_at;
+
+  const currentIndex = effectiveList.findIndex(s => String(s.id) === String(inspectingSubmission.id));
   const hasPrev = currentIndex > 0;
-  const hasNext = currentIndex >= 0 && currentIndex < filteredList.length - 1;
+  const hasNext = currentIndex >= 0 && currentIndex < effectiveList.length - 1;
 
   const isPdf = Boolean(
-    inspectingSubmission.screenshot_url && 
-    (inspectingSubmission.screenshot_url.toLowerCase().includes('.pdf') || inspectingSubmission.screenshot_url.toLowerCase().endsWith('.pdf'))
+    activeUrl && 
+    (activeUrl.toLowerCase().includes('.pdf') || activeUrl.toLowerCase().endsWith('.pdf'))
   );
-  const isPurged = Boolean(inspectingSubmission.screenshot_url && inspectingSubmission.screenshot_url.startsWith('PURGED'));
-  const hasProof = Boolean(inspectingSubmission.screenshot_url && !isPurged);
+  const isPurged = Boolean(activeUrl && activeUrl.startsWith('PURGED'));
+  const hasProof = Boolean(activeUrl && !isPurged);
 
-  const customVal = inspectingSubmission.custom_field_value?.trim();
+  const rawCustomVal = isShowingRejectedSnapshot
+    ? (inspectingSubmission.last_rejected_custom_field_value ?? '')
+    : (inspectingSubmission.custom_field_value ?? '');
+  const customVal = rawCustomVal ? rawCustomVal.trim() : '';
   const isCustomUrl = customVal && (/^https?:\/\//i.test(customVal) || /^www\./i.test(customVal) || customVal.includes('github.com') || customVal.includes('leetcode.com') || customVal.includes('drive.google.com'));
   const customTargetUrl = isCustomUrl ? (/^https?:\/\//i.test(customVal) ? customVal : `https://${customVal}`) : null;
 
@@ -94,13 +134,19 @@ export function SubmissionInspectorModal({
                 </span>
               </div>
               <Badge variant={
+                isRejectedView ? 'danger' :
                 inspectingSubmission.status === 'VERIFIED' ? 'success' :
-                inspectingSubmission.status === 'REJECTED' ? 'danger' :
                 inspectingSubmission.status === 'NOT_PARTICIPATING' ? 'warning' : 'warning'
               } className="shrink-0 text-xs">
-                {inspectingSubmission.status === 'SUBMITTED' ? 'PENDING VERIFICATION' : inspectingSubmission.status === 'NOT_PARTICIPATING' ? 'NOT INTERESTED' : inspectingSubmission.status}
+                {isRejectedView
+                  ? 'REJECTED'
+                  : inspectingSubmission.status === 'SUBMITTED'
+                  ? 'PENDING VERIFICATION'
+                  : inspectingSubmission.status === 'NOT_PARTICIPATING'
+                  ? 'NOT INTERESTED'
+                  : inspectingSubmission.status}
               </Badge>
-              {inspectingSubmission.is_duplicate && (
+              {!isRejectedView && inspectingSubmission.is_duplicate && (
                 <span className="px-2.5 py-1 rounded-lg text-xs font-black uppercase tracking-wider bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 flex items-center gap-1.5 shrink-0 animate-pulse" title="Identical SHA-256 match with another student's submission">
                   <AlertTriangle size={12} className="text-amber-500" /> Duplicate File
                 </span>
@@ -112,7 +158,7 @@ export function SubmissionInspectorModal({
               {currentIndex >= 0 && (
                 <div className="flex items-center gap-1 bg-white border border-zinc-200 rounded-xl px-2 py-1 shadow-2xs">
                   <span className="text-xs font-bold text-zinc-500 mr-1 hidden sm:inline">
-                    {currentIndex + 1} of {filteredList.length}
+                    {currentIndex + 1} of {effectiveList.length}
                   </span>
                   <Button
                     variant="ghost"
@@ -120,7 +166,7 @@ export function SubmissionInspectorModal({
                     disabled={!hasPrev}
                     onClick={() => {
                       if (hasPrev) {
-                        setInspectingSubmission(filteredList[currentIndex - 1]);
+                        setInspectingSubmission(effectiveList[currentIndex - 1]);
                         setInspectingProofZoom(1);
                         setInspectingProofRotation(0);
                       }
@@ -135,7 +181,7 @@ export function SubmissionInspectorModal({
                     disabled={!hasNext}
                     onClick={() => {
                       if (hasNext) {
-                        setInspectingSubmission(filteredList[currentIndex + 1]);
+                        setInspectingSubmission(effectiveList[currentIndex + 1]);
                         setInspectingProofZoom(1);
                         setInspectingProofRotation(0);
                       }
@@ -167,7 +213,7 @@ export function SubmissionInspectorModal({
             {/* Left / Center: Proof Viewer (7 cols on desktop) */}
             <div className="lg:col-span-7 bg-zinc-950/95 flex flex-col relative overflow-hidden border-b lg:border-b-0 lg:border-r border-zinc-800">
               {/* Amber Duplicate Warning Bar */}
-              {inspectingSubmission.is_duplicate && (
+              {!isShowingRejectedSnapshot && inspectingSubmission.is_duplicate && (
                 <div className="px-4 py-2 bg-amber-500/20 border-b border-amber-500/30 flex items-center justify-between gap-2 text-amber-200 text-xs z-10 shrink-0">
                   <div className="flex items-center gap-2 min-w-0">
                     <AlertTriangle size={15} className="text-amber-400 shrink-0" />
@@ -180,9 +226,9 @@ export function SubmissionInspectorModal({
                     type="button"
                     onClick={() => {
                       setProofPreviewData({
-                        url: inspectingSubmission.screenshot_url,
+                        url: activeUrl,
                         title: inspectingSubmission.task_title,
-                        filename: inspectingSubmission.original_filename || `Proof_${inspectingSubmission.register_number || 'Student'}_${inspectingSubmission.task_title}`,
+                        filename: activeFilename || `Proof_${inspectingSubmission.register_number || 'Student'}_${inspectingSubmission.task_title}`,
                         isDraft: false,
                         duplicateWarning: {
                           isDuplicate: true,
@@ -243,16 +289,16 @@ export function SubmissionInspectorModal({
                   </div>
 
                   <div className="flex items-center gap-2 overflow-hidden">
-                    {inspectingSubmission.original_filename ? (
-                      <div className="flex items-center gap-1.5 px-2.5 py-1 bg-zinc-800/90 border border-zinc-700/80 rounded-lg text-zinc-200 text-xs font-mono max-w-[200px] sm:max-w-[320px] truncate" title={`Original Uploaded File: ${inspectingSubmission.original_filename}`}>
+                    {activeFilename ? (
+                      <div className="flex items-center gap-1.5 px-2.5 py-1 bg-zinc-800/90 border border-zinc-700/80 rounded-lg text-zinc-200 text-xs font-mono max-w-[200px] sm:max-w-[320px] truncate" title={`Original Uploaded File: ${activeFilename}`}>
                         <FileText size={13} className="text-indigo-400 shrink-0" />
-                        <span className="truncate">{inspectingSubmission.original_filename}</span>
+                        <span className="truncate">{activeFilename}</span>
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard.writeText(inspectingSubmission.original_filename!);
+                            navigator.clipboard.writeText(activeFilename);
                             setInspectingCopied('toolbar_filename');
-                            setTimeout(() => setInspectingCopied(null), 2000);
+                            setTimeout(() => setInspectingCopied(false), 2000);
                           }}
                           className="text-zinc-400 hover:text-white p-0.5 rounded transition-colors ml-0.5 shrink-0"
                           title="Copy original filename"
@@ -265,11 +311,11 @@ export function SubmissionInspectorModal({
                       type="button"
                       onClick={() => {
                         setProofPreviewData({
-                          url: inspectingSubmission.screenshot_url,
+                          url: activeUrl,
                           title: inspectingSubmission.task_title,
-                          filename: inspectingSubmission.original_filename || `Proof_${inspectingSubmission.register_number || 'Student'}_${inspectingSubmission.task_title}`,
+                          filename: activeFilename || `Proof_${inspectingSubmission.register_number || 'Student'}_${inspectingSubmission.task_title}`,
                           isDraft: false,
-                          duplicateWarning: inspectingSubmission.is_duplicate ? {
+                          duplicateWarning: !isShowingRejectedSnapshot && inspectingSubmission.is_duplicate ? {
                             isDuplicate: true,
                             originalStudentName: inspectingSubmission.duplicate_match?.student_name || inspectingSubmission.duplicate_match_name || undefined,
                             originalRegisterNumber: inspectingSubmission.duplicate_match?.register_number || inspectingSubmission.duplicate_match_regno || undefined,
@@ -283,7 +329,7 @@ export function SubmissionInspectorModal({
                       <Eye size={13} /> Proof Modal
                     </button>
                     <a
-                      href={inspectingSubmission.screenshot_url}
+                      href={activeUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="flex items-center gap-1 text-xs font-bold px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-lg transition-colors shrink-0"
@@ -292,10 +338,10 @@ export function SubmissionInspectorModal({
                       <ExternalLink size={13} /> Open Original
                     </a>
                     <a
-                      href={inspectingSubmission.screenshot_url}
-                      download={inspectingSubmission.original_filename || `Proof_${inspectingSubmission.register_number || 'Student'}_${inspectingSubmission.task_title}`}
+                      href={activeUrl}
+                      download={activeFilename || `Proof_${inspectingSubmission.register_number || 'Student'}_${inspectingSubmission.task_title}`}
                       className="p-1.5 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-lg transition-colors shrink-0"
-                      title={`Download Proof File (${inspectingSubmission.original_filename || 'original'})`}
+                      title={`Download Proof File (${activeFilename || 'original'})`}
                     >
                       <Download size={16} />
                     </a>
@@ -308,14 +354,14 @@ export function SubmissionInspectorModal({
                 {isPdf ? (
                   <div className="w-full h-full min-h-[450px] bg-white rounded-2xl overflow-hidden shadow-inner flex flex-col">
                     <iframe
-                      src={inspectingSubmission.screenshot_url}
+                      src={activeUrl}
                       className="w-full flex-1 border-0 rounded-2xl"
                       title="PDF Proof Document"
                     />
                     <div className="p-3 bg-zinc-100 border-t border-zinc-200 flex items-center justify-between text-xs">
                       <span className="text-zinc-600 font-medium">Viewing PDF submission</span>
                       <a
-                        href={inspectingSubmission.screenshot_url}
+                        href={activeUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-indigo-600 font-bold hover:underline flex items-center gap-1"
@@ -327,8 +373,8 @@ export function SubmissionInspectorModal({
                 ) : hasProof ? (
                   <div className="w-full h-full flex items-center justify-center overflow-auto">
                     <img
-                      src={inspectingSubmission.screenshot_url}
-                      alt="Student Task Proof"
+                      src={activeUrl}
+                      alt={isShowingRejectedSnapshot ? 'Old Rejected Task Proof' : 'Student Task Proof'}
                       style={{
                         transform: `scale(${inspectingProofZoom}) rotate(${inspectingProofRotation}deg)`,
                         transition: 'transform 0.15s ease-out'
@@ -343,6 +389,19 @@ export function SubmissionInspectorModal({
                     <p className="text-xs leading-relaxed text-zinc-400">
                       This submission screenshot has been automatically purged according to the 30-day retention policy. The student's completion record, verified score, and custom field values remain permanent.
                     </p>
+                  </div>
+                ) : isShowingRejectedSnapshot ? (
+                  <div className="text-center p-8 max-w-md bg-zinc-900/90 rounded-2xl border border-red-900/50 text-zinc-300 space-y-3">
+                    <AlertTriangle size={44} className="mx-auto text-red-400" />
+                    <h4 className="text-base font-bold text-white">Rejected Proof Unavailable</h4>
+                    <p className="text-xs leading-relaxed text-zinc-400">
+                      This rejection occurred prior to proof-snapshot preservation and its file is no longer available.
+                    </p>
+                    {(inspectingSubmission.last_rejection_reason || inspectingSubmission.rejection_reason) && (
+                      <div className="p-2.5 rounded-xl bg-red-950/60 border border-red-800/60 text-xs text-red-200 font-medium">
+                        Reason: "{inspectingSubmission.last_rejection_reason || inspectingSubmission.rejection_reason}"
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="text-center p-8 max-w-md bg-zinc-900/80 rounded-2xl border border-zinc-800 text-zinc-400 space-y-3">
@@ -363,7 +422,7 @@ export function SubmissionInspectorModal({
             {/* Right Column: Complete Student & Task Details (5 cols on desktop) */}
             <div className="lg:col-span-5 flex flex-col h-full bg-white overflow-y-auto divide-y divide-zinc-100">
               {/* Duplicate Submission Warning Alert Card */}
-              {inspectingSubmission.is_duplicate && (
+              {!isShowingRejectedSnapshot && inspectingSubmission.is_duplicate && (
                 <div className="p-4 bg-amber-50 border-b border-amber-200/80 flex items-start gap-3 text-amber-900 shrink-0">
                   <div className="p-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-700 shrink-0 mt-0.5">
                     <AlertTriangle size={18} />
@@ -422,7 +481,7 @@ export function SubmissionInspectorModal({
                             onClick={() => {
                               navigator.clipboard.writeText(inspectingSubmission.register_number!);
                               setInspectingCopied('reg');
-                              setTimeout(() => setInspectingCopied(null), 2000);
+                              setTimeout(() => setInspectingCopied(false), 2000);
                             }}
                             className="text-zinc-400 hover:text-zinc-700 p-0.5 rounded"
                             title="Copy Register Number"
@@ -482,20 +541,32 @@ export function SubmissionInspectorModal({
 
               {/* Task & Submission Details */}
               <div className="p-5 space-y-3">
-                <p className="text-[10px] font-extrabold uppercase tracking-widest text-zinc-400">Submission Details</p>
+                <p className="text-[10px] font-extrabold uppercase tracking-widest text-zinc-400">
+                  {isRejectedView ? 'Rejected Submission Details' : 'Submission Details'}
+                </p>
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100">
-                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Submitted On</span>
+                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">
+                      Submitted On
+                    </span>
                     <span className="font-bold text-zinc-800 block mt-0.5">
-                      {new Date(inspectingSubmission.submitted_at).toLocaleString('en-US', {
+                      {activeSubmittedAt ? new Date(activeSubmittedAt).toLocaleString('en-US', {
                         month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit'
-                      })}
+                      }) : 'N/A'}
                     </span>
                   </div>
                   <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-100">
-                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Resubmission Count</span>
+                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">
+                      {isRejectedView ? 'Rejected On' : 'Resubmission Count'}
+                    </span>
                     <span className="font-bold text-zinc-800 block mt-0.5">
-                      {inspectingSubmission.resubmission_count || 0} / 2 allowed
+                      {isRejectedView
+                        ? (inspectingSubmission.last_rejected_at
+                            ? new Date(inspectingSubmission.last_rejected_at).toLocaleString('en-US', {
+                                month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                              })
+                            : 'N/A')
+                        : `${inspectingSubmission.resubmission_count || 0} / 2 allowed`}
                     </span>
                   </div>
                 </div>
@@ -511,7 +582,7 @@ export function SubmissionInspectorModal({
                         onClick={() => {
                           navigator.clipboard.writeText(customVal);
                           setInspectingCopied('custom');
-                          setTimeout(() => setInspectingCopied(null), 2000);
+                          setTimeout(() => setInspectingCopied(false), 2000);
                         }}
                         className="text-xs text-zinc-500 hover:text-black flex items-center gap-1 font-semibold"
                         title="Copy Custom Field Value"
@@ -539,23 +610,25 @@ export function SubmissionInspectorModal({
                       </p>
                     )
                   ) : (
-                    <p className="text-xs text-zinc-400 italic">No custom field data provided.</p>
+                    <p className="text-xs text-zinc-400 italic">
+                      {isShowingRejectedSnapshot ? 'No snapshotted custom field value recorded.' : 'No custom field data provided.'}
+                    </p>
                   )}
                 </div>
 
                 {/* Uploaded Proof File Info */}
-                {hasProof && (
+                {(hasProof || activeFilename) && (
                   <div className="p-3.5 bg-zinc-50/90 rounded-2xl border border-zinc-200/80 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-600 flex items-center gap-1.5">
                         <FileText size={13} className="text-indigo-600" /> Original File Name
                       </span>
-                      {inspectingSubmission.original_filename && (
+                      {activeFilename && (
                         <button
                           onClick={() => {
-                            navigator.clipboard.writeText(inspectingSubmission.original_filename!);
+                            navigator.clipboard.writeText(activeFilename);
                             setInspectingCopied('right_filename');
-                            setTimeout(() => setInspectingCopied(null), 2000);
+                            setTimeout(() => setInspectingCopied(false), 2000);
                           }}
                           className="text-xs text-zinc-500 hover:text-black flex items-center gap-1 font-semibold"
                           title="Copy original file name"
@@ -572,18 +645,18 @@ export function SubmissionInspectorModal({
                           {isPdf ? <FileText size={18} /> : <ImageIcon size={18} />}
                         </span>
                         <div className="min-w-0">
-                          <span className="font-mono text-xs font-bold text-zinc-900 block truncate" title={inspectingSubmission.original_filename || (isPdf ? 'PDF Proof' : 'Proof Image')}>
-                            {inspectingSubmission.original_filename || (isPdf ? 'Proof_Document.pdf' : 'Proof_Screenshot.png')}
+                          <span className="font-mono text-xs font-bold text-zinc-900 block truncate" title={activeFilename || (isPdf ? 'PDF Proof' : 'Proof Image')}>
+                            {activeFilename || (isPdf ? 'Proof_Document.pdf' : 'Proof_Screenshot.png')}
                           </span>
                           <span className="text-[10px] text-zinc-400 font-semibold uppercase tracking-wider">
-                            {isPdf ? 'PDF Document' : 'Proof Image'}
+                            {isPdf ? 'PDF Document' : 'Proof Image'}{!hasProof ? ' • File Unavailable' : ''}
                           </span>
                         </div>
                       </div>
-                      {inspectingSubmission.screenshot_url && !isPurged && (
+                      {activeUrl && !isPurged && (
                         <a
-                          href={inspectingSubmission.screenshot_url}
-                          download={inspectingSubmission.original_filename || `Proof_${inspectingSubmission.register_number || 'Student'}_${inspectingSubmission.task_title}`}
+                          href={activeUrl}
+                          download={activeFilename || `Proof_${inspectingSubmission.register_number || 'Student'}_${inspectingSubmission.task_title}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="p-2 text-zinc-500 hover:text-indigo-600 hover:bg-zinc-50 rounded-lg transition-colors shrink-0"
@@ -597,7 +670,7 @@ export function SubmissionInspectorModal({
                 )}
 
                 {/* Existing verification note or rejection reason */}
-                {inspectingSubmission.verification_note && (
+                {!isRejectedView && inspectingSubmission.verification_note && (
                   <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs space-y-0.5">
                     <p className="font-extrabold text-emerald-900 uppercase text-[10px] tracking-wider">Verification Note</p>
                     <p className="text-emerald-800 font-medium">"{inspectingSubmission.verification_note}"</p>
@@ -606,75 +679,95 @@ export function SubmissionInspectorModal({
                     )}
                   </div>
                 )}
-                {(inspectingSubmission.rejection_reason || inspectingSubmission.last_rejection_reason) && (
-                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs space-y-0.5">
+                {isRejectedView && (inspectingSubmission.rejection_reason || inspectingSubmission.last_rejection_reason) && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs space-y-1.5">
                     <p className="font-extrabold text-red-900 uppercase text-[10px] tracking-wider">
-                      {inspectingSubmission.status === 'REJECTED' ? 'Rejection Feedback' : 'Previous Rejection Feedback'}
-                      {inspectingSubmission.last_rejected_by_name ? ` • by ${inspectingSubmission.last_rejected_by_name}` : ''}
+                      Rejection Feedback{inspectingSubmission.last_rejected_by_name ? ` • by ${inspectingSubmission.last_rejected_by_name}` : ''}
                     </p>
                     <p className="text-red-800 font-medium">"{inspectingSubmission.rejection_reason || inspectingSubmission.last_rejection_reason}"</p>
+                    {inspectingSubmission.last_rejected_at && (
+                      <p className="text-[10px] text-red-600">
+                        Rejected on {new Date(inspectingSubmission.last_rejected_at).toLocaleString()}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
 
               {/* Verification / Rejection Action Area */}
               <div className="p-5 mt-auto bg-zinc-50/70 space-y-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-zinc-700 flex items-center justify-between">
-                    <span>Verification Note / Feedback</span>
-                    <span className="text-[10px] text-zinc-400 font-normal">Optional for approval, required for rejection</span>
-                  </label>
-                  <Input
-                    placeholder="Enter official verification remarks or corrective feedback for this submission..."
-                    value={verificationNote}
-                    onChange={e => setVerificationNote(e.target.value)}
-                    className="text-base md:text-xs h-10 md:h-9 bg-white"
-                  />
-                </div>
-
-                {/* Quick rejection reason chips */}
-                <div className="space-y-1.5">
-                  <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Quick Feedback Chips:</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      "Unclear / blurry screenshot",
-                      "Incorrect proof for this task",
-                      "Submitted link is inaccessible",
-                      "Guidelines not fulfilled"
-                    ].map((chip, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setVerificationNote(chip)}
-                        className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-zinc-200 hover:border-zinc-400 text-zinc-600 transition-colors"
-                      >
-                        + {chip}
-                      </button>
-                    ))}
+                {isRejectedView ? (
+                  <div className="p-3 rounded-xl bg-red-50/80 border border-red-200 flex items-center justify-between gap-2 text-xs text-red-800">
+                    <span className="font-bold flex items-center gap-1.5">
+                      <XCircle size={15} className="text-red-600 shrink-0" />
+                      Rejected Submission Record
+                    </span>
+                    {inspectingSubmission.last_rejected_by_name && (
+                      <span className="text-[11px] font-semibold text-red-700">
+                        By {inspectingSubmission.last_rejected_by_name}
+                      </span>
+                    )}
                   </div>
-                </div>
+                ) : (
+                  <>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-zinc-700 flex items-center justify-between">
+                        <span>Verification Note / Feedback</span>
+                        <span className="text-[10px] text-zinc-400 font-normal">Optional for approval, required for rejection</span>
+                      </label>
+                      <Input
+                        placeholder="Enter official verification remarks or corrective feedback for this submission..."
+                        value={verificationNote}
+                        onChange={e => setVerificationNote(e.target.value)}
+                        className="text-base md:text-xs h-10 md:h-9 bg-white"
+                      />
+                    </div>
 
-                <div className="flex gap-2.5 pt-1">
-                  <Button
-                    variant="success"
-                    className="flex-1 py-2 text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm"
-                    onClick={async () => {
-                      await verifySubmission(inspectingSubmission.id, 'VERIFIED', verificationNote);
-                    }}
-                  >
-                    <CheckCircle2 size={16} /> Approve & Verify
-                  </Button>
-                  <Button
-                    variant="danger"
-                    className="flex-1 py-2 text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm"
-                    onClick={async () => {
-                      const reason = verificationNote.trim() || 'Submission does not satisfy criteria';
-                      await verifySubmission(inspectingSubmission.id, 'REJECTED', undefined, reason);
-                    }}
-                  >
-                    <XCircle size={16} /> Reject Submission
-                  </Button>
-                </div>
+                    {/* Quick rejection reason chips */}
+                    <div className="space-y-1.5">
+                      <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Quick Feedback Chips:</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          "Unclear / blurry screenshot",
+                          "Incorrect proof for this task",
+                          "Submitted link is inaccessible",
+                          "Guidelines not fulfilled"
+                        ].map((chip, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setVerificationNote(chip)}
+                            className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-zinc-200 hover:border-zinc-400 text-zinc-600 transition-colors"
+                          >
+                            + {chip}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2.5 pt-1">
+                      <Button
+                        variant="success"
+                        className="flex-1 py-2 text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm"
+                        onClick={async () => {
+                          await verifySubmission(inspectingSubmission.id, 'VERIFIED', verificationNote);
+                        }}
+                      >
+                        <CheckCircle2 size={16} /> Approve & Verify
+                      </Button>
+                      <Button
+                        variant="danger"
+                        className="flex-1 py-2 text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm"
+                        onClick={async () => {
+                          const reason = verificationNote.trim() || 'Submission does not satisfy criteria';
+                          await verifySubmission(inspectingSubmission.id, 'REJECTED', undefined, reason);
+                        }}
+                      >
+                        <XCircle size={16} /> Reject Submission
+                      </Button>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </div>

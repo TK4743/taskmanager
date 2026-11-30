@@ -113,6 +113,22 @@ CREATE TABLE IF NOT EXISTS task_submissions (
   UNIQUE (task_id, user_id)
 );
 
+-- 6b. Submission Reviews & Rejection Proof Snapshots
+CREATE TABLE IF NOT EXISTS submission_reviews (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  submission_id UUID REFERENCES task_submissions(id) ON DELETE CASCADE NOT NULL,
+  reviewer_id UUID REFERENCES users(id) ON DELETE CASCADE NOT NULL,
+  previous_status VARCHAR(50),
+  new_status VARCHAR(50) NOT NULL,
+  feedback TEXT,
+  snapshot_screenshot_url VARCHAR(1000),
+  snapshot_cloudinary_public_id VARCHAR(255),
+  snapshot_original_filename VARCHAR(500),
+  snapshot_custom_field_value TEXT,
+  snapshot_submitted_at TIMESTAMP,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- 7. System Settings Table
 CREATE TABLE IF NOT EXISTS system_settings (
   key VARCHAR(255) PRIMARY KEY,

@@ -207,6 +207,11 @@ export function useAppData() {
   const [isLinkingTelegram, setIsLinkingTelegram] = useState<boolean>(false);
 
   const [inspectingSubmission, setInspectingSubmission] = useState<Submission | null>(null);
+  const [inspectingSubmissionMode, setInspectingSubmissionMode] = useState<'current' | 'rejected'>('current');
+  const openInspectingSubmission = useCallback((sub: Submission | null, mode: 'current' | 'rejected' = 'current') => {
+    setInspectingSubmission(sub);
+    setInspectingSubmissionMode(mode);
+  }, []);
   const [showRejectionModal, setShowRejectionModal] = useState<Submission | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string>('');
   const [teamReviewModal, setTeamReviewModal] = useState<TeamSubmission | null>(null);
@@ -757,6 +762,10 @@ export function useAppData() {
           rejection_count: status === 'REJECTED' ? (s.rejection_count || 0) + 1 : s.rejection_count,
           last_rejection_reason: status === 'REJECTED' ? (customReason || s.last_rejection_reason || s.rejection_reason) : s.last_rejection_reason,
           last_rejected_at: status === 'REJECTED' ? new Date().toISOString() : s.last_rejected_at,
+          last_rejected_screenshot_url: status === 'REJECTED' ? (s.screenshot_url || s.last_rejected_screenshot_url) : s.last_rejected_screenshot_url,
+          last_rejected_original_filename: status === 'REJECTED' ? (s.original_filename || s.last_rejected_original_filename) : s.last_rejected_original_filename,
+          last_rejected_custom_field_value: status === 'REJECTED' ? (s.custom_field_value ?? s.last_rejected_custom_field_value) : s.last_rejected_custom_field_value,
+          last_rejected_submitted_at: status === 'REJECTED' ? (s.submitted_at || s.last_rejected_submitted_at) : s.last_rejected_submitted_at,
           verified_at: new Date().toISOString()
         } : s));
         fetchSubmissions();
@@ -1343,7 +1352,7 @@ export function useAppData() {
     telegramChatIdInput, setTelegramChatIdInput, telegramUsernameInput, setTelegramUsernameInput,
     isLinkingTelegram, handleLinkTelegram, handleUnlinkTelegram,
     sendingTelegramTest, handleSendTestMessage,
-    inspectingSubmission, setInspectingSubmission,
+    inspectingSubmission, setInspectingSubmission, inspectingSubmissionMode, setInspectingSubmissionMode, openInspectingSubmission,
     showRejectionModal, setShowRejectionModal, rejectionReason, setRejectionReason,
     teamReviewModal, setTeamReviewModal,
     teamModalTask, setTeamModalTask, currentTaskTeam, setCurrentTaskTeam,

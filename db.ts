@@ -252,8 +252,35 @@ export async function initDB(forceMigration: boolean = false) {
         previous_status VARCHAR(50),
         new_status VARCHAR(50) NOT NULL,
         feedback TEXT,
+        snapshot_screenshot_url VARCHAR(1000),
+        snapshot_cloudinary_public_id VARCHAR(255),
+        snapshot_original_filename VARCHAR(500),
+        snapshot_custom_field_value TEXT,
+        snapshot_submitted_at TIMESTAMP,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
+    `);
+
+    await client.query(`ALTER TABLE submission_reviews ADD COLUMN IF NOT EXISTS snapshot_screenshot_url VARCHAR(1000);`);
+    await client.query(`ALTER TABLE submission_reviews ADD COLUMN IF NOT EXISTS snapshot_cloudinary_public_id VARCHAR(255);`);
+    await client.query(`ALTER TABLE submission_reviews ADD COLUMN IF NOT EXISTS snapshot_original_filename VARCHAR(500);`);
+    await client.query(`ALTER TABLE submission_reviews ADD COLUMN IF NOT EXISTS snapshot_custom_field_value TEXT;`);
+    await client.query(`ALTER TABLE submission_reviews ADD COLUMN IF NOT EXISTS snapshot_submitted_at TIMESTAMP;`);
+
+    // Backfill proof snapshots for currently-REJECTED submissions that do not yet have a snapshot
+    await client.query(`
+      UPDATE submission_reviews sr
+      SET snapshot_screenshot_url = ts.screenshot_url,
+          snapshot_cloudinary_public_id = ts.cloudinary_public_id,
+          snapshot_original_filename = ts.original_filename,
+          snapshot_custom_field_value = ts.custom_field_value,
+          snapshot_submitted_at = ts.submitted_at
+      FROM task_submissions ts
+      WHERE sr.submission_id = ts.id
+        AND sr.new_status = 'REJECTED'
+        AND sr.snapshot_screenshot_url IS NULL
+        AND ts.status = 'REJECTED'
+        AND ts.screenshot_url IS NOT NULL;
     `);
 
     await client.query(`

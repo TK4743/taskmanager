@@ -5305,7 +5305,11 @@ async function startServer() {
           COUNT(*) OVER (PARTITION BY sr.submission_id)::int as rejection_count,
           sr.created_at as last_rejected_at,
           sr.feedback as last_rejection_feedback,
-          ru.full_name as last_rejected_by_name
+          ru.full_name as last_rejected_by_name,
+          sr.snapshot_screenshot_url as last_rejected_screenshot_url,
+          sr.snapshot_original_filename as last_rejected_original_filename,
+          sr.snapshot_custom_field_value as last_rejected_custom_field_value,
+          sr.snapshot_submitted_at as last_rejected_submitted_at
         FROM submission_reviews sr
         LEFT JOIN users ru ON sr.reviewer_id = ru.id
         WHERE sr.new_status = 'REJECTED'
@@ -5325,7 +5329,11 @@ async function startServer() {
              COALESCE(rej.rejection_count, 0) as rejection_count,
              rej.last_rejected_at,
              rej.last_rejection_feedback,
-             rej.last_rejected_by_name
+             rej.last_rejected_by_name,
+             rej.last_rejected_screenshot_url,
+             rej.last_rejected_original_filename,
+             rej.last_rejected_custom_field_value,
+             rej.last_rejected_submitted_at
       FROM task_submissions ts
       JOIN tasks t ON ts.task_id = t.id
       JOIN users u ON ts.user_id = u.id
@@ -5376,7 +5384,11 @@ async function startServer() {
                    COALESCE(rej.rejection_count, 0) as rejection_count,
                    rej.last_rejected_at,
                    rej.last_rejection_feedback,
-                   rej.last_rejected_by_name
+                   rej.last_rejected_by_name,
+                   rej.last_rejected_screenshot_url,
+                   rej.last_rejected_original_filename,
+                   rej.last_rejected_custom_field_value,
+                   rej.last_rejected_submitted_at
             FROM task_submissions ts
             JOIN tasks t ON ts.task_id = t.id
             JOIN users u ON ts.user_id = u.id
@@ -5438,6 +5450,10 @@ async function startServer() {
       last_rejection_reason: s.rejection_reason || s.last_rejection_feedback || null,
       last_rejected_at: s.last_rejected_at || null,
       last_rejected_by_name: s.last_rejected_by_name || null,
+      last_rejected_screenshot_url: s.status === 'REJECTED' ? (s.last_rejected_screenshot_url || s.screenshot_url || null) : (s.last_rejected_screenshot_url || null),
+      last_rejected_original_filename: s.status === 'REJECTED' ? (s.last_rejected_original_filename || s.original_filename || null) : (s.last_rejected_original_filename || null),
+      last_rejected_custom_field_value: s.status === 'REJECTED' ? (s.last_rejected_custom_field_value ?? s.custom_field_value ?? null) : (s.last_rejected_custom_field_value ?? null),
+      last_rejected_submitted_at: s.status === 'REJECTED' ? (s.last_rejected_submitted_at || s.submitted_at || null) : (s.last_rejected_submitted_at || null),
       not_participating: s.not_participating,
       not_participating_reason: s.not_participating_reason,
       submitted_at: s.submitted_at,
@@ -5653,8 +5669,49 @@ async function startServer() {
       cloudinary_public_id = uploadResult.public_id;
 
       if (existing) {
-        // Clean up previous Cloudinary asset
-        if (existing.cloudinary_public_id) {
+        if (existing.status === 'REJECTED') {
+          // Preserve old rejected proof in Cloudinary and snapshot it in submission_reviews before overwriting
+          try {
+            const snapUpdate = await pool.query(`
+              UPDATE submission_reviews
+              SET snapshot_screenshot_url = COALESCE(snapshot_screenshot_url, $1),
+                  snapshot_cloudinary_public_id = COALESCE(snapshot_cloudinary_public_id, $2),
+                  snapshot_original_filename = COALESCE(snapshot_original_filename, $3),
+                  snapshot_custom_field_value = COALESCE(snapshot_custom_field_value, $4),
+                  snapshot_submitted_at = COALESCE(snapshot_submitted_at, $5)
+              WHERE submission_id = $6 AND new_status = 'REJECTED'
+            `, [
+              existing.screenshot_url || null,
+              existing.cloudinary_public_id || null,
+              existing.original_filename || null,
+              existing.custom_field_value ?? null,
+              existing.submitted_at || null,
+              existing.id,
+            ]);
+            if (!snapUpdate.rowCount) {
+              await pool.query(`
+                INSERT INTO submission_reviews (
+                  submission_id, reviewer_id, previous_status, new_status, feedback,
+                  snapshot_screenshot_url, snapshot_cloudinary_public_id, snapshot_original_filename,
+                  snapshot_custom_field_value, snapshot_submitted_at
+                )
+                VALUES ($1, $2, 'SUBMITTED', 'REJECTED', $3, $4, $5, $6, $7, $8)
+              `, [
+                existing.id,
+                existing.verified_by_id || req.user.id,
+                existing.rejection_reason || 'Rejected prior to resubmission',
+                existing.screenshot_url || null,
+                existing.cloudinary_public_id || null,
+                existing.original_filename || null,
+                existing.custom_field_value ?? null,
+                existing.submitted_at || null,
+              ]);
+            }
+          } catch (snapErr: any) {
+            console.warn('[Submission Rejection Snapshot Warning]:', snapErr.message);
+          }
+        } else if (existing.cloudinary_public_id) {
+          // Clean up previous Cloudinary asset only when replacing an unrejected submission
           try {
             await cloudinary.uploader.destroy(existing.cloudinary_public_id);
           } catch (err) {
@@ -6082,14 +6139,23 @@ async function startServer() {
       ]);
 
       await client.query(`
-        INSERT INTO submission_reviews (submission_id, reviewer_id, previous_status, new_status, feedback)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO submission_reviews (
+          submission_id, reviewer_id, previous_status, new_status, feedback,
+          snapshot_screenshot_url, snapshot_cloudinary_public_id, snapshot_original_filename,
+          snapshot_custom_field_value, snapshot_submitted_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
       `, [
         req.params.id,
         req.user.id,
         sub.status,
         status,
-        status === 'VERIFIED' ? (verification_note || null) : (rejection_reason || null)
+        status === 'VERIFIED' ? (verification_note || null) : (rejection_reason || null),
+        status === 'REJECTED' ? (sub.screenshot_url || null) : null,
+        status === 'REJECTED' ? (sub.cloudinary_public_id || null) : null,
+        status === 'REJECTED' ? (sub.original_filename || null) : null,
+        status === 'REJECTED' ? (sub.custom_field_value ?? null) : null,
+        status === 'REJECTED' ? (sub.submitted_at || null) : null
       ]);
 
       await client.query('COMMIT');
@@ -6217,6 +6283,10 @@ async function startServer() {
       previous_status: r.previous_status,
       new_status: r.new_status,
       feedback: r.feedback,
+      snapshot_screenshot_url: r.snapshot_screenshot_url || null,
+      snapshot_original_filename: r.snapshot_original_filename || null,
+      snapshot_custom_field_value: r.snapshot_custom_field_value ?? null,
+      snapshot_submitted_at: r.snapshot_submitted_at || null,
       created_at: r.created_at
     })));
   });

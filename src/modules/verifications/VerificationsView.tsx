@@ -43,7 +43,7 @@ export interface VerificationsViewProps {
   downloadScreenshotsZip?: (taskId?: any, submissionsList?: any) => Promise<void>;
   downloadScreenshotsPdf?: (taskId?: any, submissionsList?: any) => Promise<void>;
   verifySubmission: (id: string | number, status: string, feedback?: string, reason?: string) => Promise<any> | void;
-  onInspectSubmission?: (sub: Submission) => void;
+  onInspectSubmission?: (sub: Submission, mode?: 'current' | 'rejected') => void;
   onOpenRejectionModal?: (subId: string | number) => void;
   onOpenReviewsModal?: (sub: Submission) => void;
   onOpenTeamReviewModal?: (sub: any) => void;
@@ -120,7 +120,6 @@ export function VerificationsView({
 
   // Verification Filter States
   const [verificationFilter, setVerificationFilter] = useState<'ALL' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'NOT INTERESTED'>(initialFilter);
-  const [rejectionSubFilter, setRejectionSubFilter] = useState<'ALL' | 'ACTIVE' | 'RESUBMITTED'>('ALL');
   const [verificationTaskFilter, setVerificationTaskFilter] = useState('');
   const [verificationDeptFilter, setVerificationDeptFilter] = useState('');
   const [verificationClassFilter, setVerificationClassFilter] = useState('');
@@ -141,7 +140,7 @@ export function VerificationsView({
   // Automatically reset page when any filter criteria changes
   useEffect(() => {
     setSubmissionPage(1);
-  }, [verificationFilter, rejectionSubFilter, verificationTaskFilter, verificationDeptFilter, verificationClassFilter, verificationYearFilter, submissionSearchTerm]);
+  }, [verificationFilter, verificationTaskFilter, verificationDeptFilter, verificationClassFilter, verificationYearFilter, submissionSearchTerm]);
 
   const fetchInitialData = () => {
     onRefresh();
@@ -267,8 +266,6 @@ export function VerificationsView({
         if (s.status !== 'NOT_PARTICIPATING') return false;
       } else if (verificationFilter === 'REJECTED') {
         if (!hasRejectionHistory(s)) return false;
-        if (rejectionSubFilter === 'ACTIVE' && s.status !== 'REJECTED') return false;
-        if (rejectionSubFilter === 'RESUBMITTED' && s.status === 'REJECTED') return false;
       } else {
         if (s.status !== verificationFilter) return false;
       }
@@ -277,37 +274,12 @@ export function VerificationsView({
     });
   };
 
-  const rejectionStats = useMemo(() => {
-    const base = submissions.filter(s => matchesBaseVerificationFilters(s) && hasRejectionHistory(s));
-    return {
-      all: base.length,
-      active: base.filter(s => s.status === 'REJECTED').length,
-      resubmitted: base.filter(s => s.status !== 'REJECTED').length,
-    };
-  }, [submissions, verificationTaskFilter, verificationDeptFilter, verificationClassFilter, verificationYearFilter, submissionSearchTerm, user, classes, isAdvisor, isCoordinator, isHOD, isFaculty]);
-
   const renderStatusBadges = (s: Submission) => {
-    const isPrevRejected = verificationFilter === 'REJECTED' && s.status !== 'REJECTED' && hasRejectionHistory(s);
-    if (isPrevRejected) {
+    if (verificationFilter === 'REJECTED' && hasRejectionHistory(s)) {
       return (
-        <div className="flex flex-col items-end md:items-center gap-1">
-          <Badge variant="danger" className="shrink-0 text-[10px] font-bold">
-            REJECTED
-          </Badge>
-          {s.status === 'SUBMITTED' ? (
-            <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
-              Resubmitted{s.resubmission_count ? ` #${s.resubmission_count}` : ''} • Pending
-            </span>
-          ) : s.status === 'VERIFIED' ? (
-            <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
-              Resubmitted • Verified
-            </span>
-          ) : (
-            <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-zinc-100 text-zinc-600 border border-zinc-200 whitespace-nowrap">
-              {s.status}
-            </span>
-          )}
-        </div>
+        <Badge variant="danger" className="shrink-0 text-[10px] font-bold">
+          REJECTED
+        </Badge>
       );
     }
 
@@ -324,11 +296,21 @@ export function VerificationsView({
     );
   };
 
+  const getDisplaySubmissionFields = (s: Submission) => {
+    const isHistoricalRejectedView = verificationFilter === 'REJECTED' && s.status !== 'REJECTED' && hasRejectionHistory(s);
+    return {
+      isHistoricalRejectedView,
+      screenshotUrl: isHistoricalRejectedView ? (s.last_rejected_screenshot_url || '') : s.screenshot_url,
+      originalFilename: isHistoricalRejectedView ? (s.last_rejected_original_filename || undefined) : s.original_filename,
+      customFieldValue: isHistoricalRejectedView ? (s.last_rejected_custom_field_value ?? '') : s.custom_field_value,
+      submittedAt: isHistoricalRejectedView ? (s.last_rejected_submitted_at || s.last_rejected_at || s.submitted_at) : s.submitted_at,
+    };
+  };
+
   const renderRejectionFeedbackNote = (s: Submission) => {
+    if (verificationFilter !== 'REJECTED' && s.status !== 'REJECTED') return null;
     const reasonText = (s.last_rejection_reason || s.rejection_reason || '').trim();
     if (!reasonText) return null;
-    const shouldShow = verificationFilter === 'REJECTED' || s.status === 'REJECTED' || (s.status === 'SUBMITTED' && hasRejectionHistory(s));
-    if (!shouldShow) return null;
 
     return (
       <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-red-50/90 dark:bg-red-950/30 border border-red-200/80 dark:border-red-900/50 text-[11px] text-red-800 dark:text-red-300 leading-snug break-words max-w-xs">
@@ -373,7 +355,7 @@ export function VerificationsView({
 
   const setInspectingSubmission = (sub: Submission | null) => {
     if (sub && onInspectSubmission) {
-      onInspectSubmission(sub);
+      onInspectSubmission(sub, verificationFilter === 'REJECTED' ? 'rejected' : 'current');
     }
   };
 
@@ -504,30 +486,6 @@ export function VerificationsView({
                         })()}
                       </div>
                     </div>
-
-                    {verificationFilter === 'REJECTED' && (
-                      <div className="flex items-center gap-1.5 flex-wrap mb-3">
-                        {[
-                          { key: 'ALL', label: `All Rejections (${rejectionStats.all})` },
-                          { key: 'ACTIVE', label: `Still Rejected (${rejectionStats.active})` },
-                          { key: 'RESUBMITTED', label: `Resubmitted (${rejectionStats.resubmitted})` },
-                        ].map(item => (
-                          <button
-                            key={item.key}
-                            type="button"
-                            onClick={() => setRejectionSubFilter(item.key as any)}
-                            className={cn(
-                              "px-3 py-1 rounded-full text-[11px] font-bold transition-all border cursor-pointer",
-                              rejectionSubFilter === item.key
-                                ? "bg-red-600 text-white border-red-600 shadow-xs"
-                                : "bg-red-50/70 dark:bg-red-950/20 text-red-700 dark:text-red-300 border-red-200/80 dark:border-red-900/40 hover:bg-red-100/80"
-                            )}
-                          >
-                            {item.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
 
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6 items-start">
                       <div className={cn((isHOD || isAdmin) ? "md:col-span-2" : "md:col-span-3", "relative self-start")}>
@@ -851,13 +809,14 @@ export function VerificationsView({
                               </Card>
                             ) : (
                               paginated.map(s => {
+                                const display = getDisplaySubmissionFields(s);
                                 const isPdf = Boolean(
-                                  s.screenshot_url && 
-                                  (s.screenshot_url.toLowerCase().includes('.pdf') || s.screenshot_url.toLowerCase().endsWith('.pdf'))
+                                  display.screenshotUrl && 
+                                  (display.screenshotUrl.toLowerCase().includes('.pdf') || display.screenshotUrl.toLowerCase().endsWith('.pdf'))
                                 );
-                                const isPurged = Boolean(s.screenshot_url && s.screenshot_url.startsWith('PURGED'));
-                                const hasProof = Boolean(s.screenshot_url && !isPurged);
-                                const fileName = s.original_filename || (isPdf ? 'Proof_Document.pdf' : 'Proof_Screenshot.png');
+                                const isPurged = Boolean(display.screenshotUrl && display.screenshotUrl.startsWith('PURGED'));
+                                const hasProof = Boolean(display.screenshotUrl && !isPurged);
+                                const fileName = display.originalFilename || (isPdf ? 'Proof_Document.pdf' : 'Proof_Screenshot.png');
 
                                 return (
                                   <Card
@@ -910,7 +869,7 @@ export function VerificationsView({
                                       </div>
 
                                       <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-                                        {s.is_duplicate && (
+                                        {!display.isHistoricalRejectedView && s.is_duplicate && (
                                           <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 flex items-center gap-1 shrink-0 animate-pulse" title={`Duplicate of proof by ${s.duplicate_match?.student_name || s.duplicate_match_name || 'another student'}`}>
                                             <AlertTriangle size={10} className="text-amber-500" /> Duplicate File
                                           </span>
@@ -922,8 +881,8 @@ export function VerificationsView({
                                     <div className="bg-zinc-50 dark:bg-zinc-900/60 p-2.5 rounded-xl border border-zinc-100 dark:border-zinc-800/80 space-y-1">
                                       <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 line-clamp-2">{s.task_title}</p>
                                       <div className="flex items-center gap-2 text-[10px] text-zinc-400">
-                                        <span>Submitted: {s.submitted_at ? new Date(s.submitted_at).toLocaleDateString() : 'N/A'}</span>
-                                        {s.resubmission_count && s.resubmission_count > 0 ? (
+                                        <span>Submitted: {display.submittedAt ? new Date(display.submittedAt).toLocaleDateString() : 'N/A'}</span>
+                                        {verificationFilter !== 'REJECTED' && s.resubmission_count && s.resubmission_count > 0 ? (
                                           <span className="px-1 py-0.2 bg-amber-50 text-amber-700 border border-amber-200 rounded font-bold">
                                             #{s.resubmission_count}
                                           </span>
@@ -943,8 +902,8 @@ export function VerificationsView({
                                       </div>
                                     )}
 
-                                    {s.status !== 'NOT_PARTICIPATING' && s.custom_field_value && (() => {
-                                      const val = s.custom_field_value.trim();
+                                    {s.status !== 'NOT_PARTICIPATING' && display.customFieldValue && (() => {
+                                      const val = display.customFieldValue.trim();
                                       const isUrl = /^https?:\/\//i.test(val) || /^www\./i.test(val) || val.includes('github.com') || val.includes('drive.google.com') || val.includes('leetcode.com');
                                       const targetUrl = isUrl ? (/^https?:\/\//i.test(val) ? val : `https://${val}`) : null;
                                       return (
@@ -982,7 +941,7 @@ export function VerificationsView({
                                       );
                                     })()}
 
-                                    {s.status !== 'NOT_PARTICIPATING' && hasProof && (
+                                    {s.status !== 'NOT_PARTICIPATING' && hasProof ? (
                                       <div className="flex items-center justify-between gap-2 p-2 bg-zinc-50 dark:bg-zinc-900/50 rounded-xl border border-zinc-100 dark:border-zinc-800">
                                         <div className="flex items-center gap-2 min-w-0">
                                           {isPdf ? (
@@ -991,21 +950,23 @@ export function VerificationsView({
                                             </div>
                                           ) : (
                                             <img
-                                              src={getCloudinaryThumbnail(s.screenshot_url, 100)}
-                                              alt="Proof"
+                                              src={getCloudinaryThumbnail(display.screenshotUrl, 100)}
+                                              alt={display.isHistoricalRejectedView ? 'Old Rejected Proof' : 'Proof'}
                                               className="w-9 h-9 rounded-lg object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
                                             />
                                           )}
                                           <div className="min-w-0">
                                             <div className="flex items-center gap-1.5">
                                               <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200 truncate">{fileName}</p>
-                                              {s.is_duplicate && (
+                                              {!display.isHistoricalRejectedView && s.is_duplicate && (
                                                 <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 shrink-0">
                                                   Duplicate
                                                 </span>
                                               )}
                                             </div>
-                                            <p className="text-[10px] text-zinc-400 uppercase font-semibold">{isPdf ? 'PDF Document' : 'Screenshot'}</p>
+                                            <p className="text-[10px] text-zinc-400 uppercase font-semibold">
+                                              {display.isHistoricalRejectedView ? 'Rejected Proof' : (isPdf ? 'PDF Document' : 'Screenshot')}
+                                            </p>
                                           </div>
                                         </div>
                                         <button
@@ -1016,10 +977,19 @@ export function VerificationsView({
                                           <Eye size={12} /> View
                                         </button>
                                       </div>
-                                    )}
+                                    ) : display.isHistoricalRejectedView ? (
+                                      <div className="p-2 bg-red-50/70 dark:bg-red-950/20 rounded-xl border border-red-200/70 dark:border-red-900/40 text-[11px] text-red-700 dark:text-red-300 font-medium space-y-0.5">
+                                        {display.originalFilename && (
+                                          <span className="font-mono font-bold text-zinc-800 dark:text-zinc-200 block truncate" title={display.originalFilename}>
+                                            Original: {display.originalFilename}
+                                          </span>
+                                        )}
+                                        <span className="block">{isPurged ? 'Old rejected proof purged (30d+)' : 'Old rejected proof deleted on resubmission (legacy)'}</span>
+                                      </div>
+                                    ) : null}
 
                                     <div className="flex items-center gap-2 pt-1 border-t border-zinc-100 dark:border-zinc-800">
-                                      {s.status === 'SUBMITTED' ? (
+                                      {verificationFilter !== 'REJECTED' && s.status === 'SUBMITTED' ? (
                                         <>
                                           <Button
                                             variant="success"
@@ -1163,7 +1133,9 @@ export function VerificationsView({
 
                           return (
                             <>
-                              {paginated.map(s => (
+                              {paginated.map(s => {
+                                const display = getDisplaySubmissionFields(s);
+                                return (
                                 <TR key={s.id} className={cn("border-l-4 transition-colors hover:bg-zinc-50/60", s.status === 'VERIFIED' ? "border-emerald-500" : (s.status === 'REJECTED' || (verificationFilter === 'REJECTED' && hasRejectionHistory(s))) ? "border-red-500" : s.status === 'NOT_PARTICIPATING' ? "border-orange-400" : "border-amber-500")}>
                                   <TD>
                                     {verificationFilter !== 'REJECTED' && s.status === 'SUBMITTED' && (
@@ -1224,8 +1196,8 @@ export function VerificationsView({
                                     <div className="space-y-1">
                                       <p className="text-sm font-medium text-zinc-900 break-words">{s.task_title}</p>
                                       <div className="flex items-center gap-2 flex-wrap text-[11px] text-zinc-400">
-                                        <span>{s.submitted_at ? new Date(s.submitted_at).toLocaleDateString() : 'N/A'}</span>
-                                        {s.resubmission_count && s.resubmission_count > 0 ? (
+                                        <span>{display.submittedAt ? new Date(display.submittedAt).toLocaleDateString() : 'N/A'}</span>
+                                        {verificationFilter !== 'REJECTED' && s.resubmission_count && s.resubmission_count > 0 ? (
                                           <span className="text-[10px] font-bold px-1.5 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded">
                                             Resubmission #{s.resubmission_count}
                                           </span>
@@ -1252,8 +1224,8 @@ export function VerificationsView({
                                         <p className="text-[10px] text-zinc-400 uppercase font-extrabold mb-1 tracking-wider">
                                           {s.custom_field_label || 'Field Data'}
                                         </p>
-                                        {s.custom_field_value ? (() => {
-                                          const val = s.custom_field_value.trim();
+                                        {display.customFieldValue ? (() => {
+                                          const val = display.customFieldValue.trim();
                                           const isUrl = /^https?:\/\//i.test(val) || /^www\./i.test(val) || val.includes('github.com') || val.includes('drive.google.com') || val.includes('leetcode.com');
                                           const targetUrl = isUrl ? (/^https?:\/\//i.test(val) ? val : `https://${val}`) : null;
                                           return (
@@ -1291,9 +1263,9 @@ export function VerificationsView({
                                         )}
                                       </TD>
                                       <TD>
-                                        {s.screenshot_url && !s.screenshot_url.startsWith('PURGED') ? (() => {
-                                          const isPdf = s.screenshot_url.toLowerCase().includes('.pdf') || s.screenshot_url.toLowerCase().endsWith('.pdf');
-                                          const fileName = s.original_filename || (isPdf ? 'Proof_Document.pdf' : 'Proof_Screenshot.png');
+                                        {display.screenshotUrl && !display.screenshotUrl.startsWith('PURGED') ? (() => {
+                                          const isPdf = display.screenshotUrl.toLowerCase().includes('.pdf') || display.screenshotUrl.toLowerCase().endsWith('.pdf');
+                                          const fileName = display.originalFilename || (isPdf ? 'Proof_Document.pdf' : 'Proof_Screenshot.png');
                                           return (
                                             <div className="flex items-center gap-2.5 max-w-[240px]">
                                               {isPdf ? (
@@ -1318,9 +1290,9 @@ export function VerificationsView({
                                                   title={`Click to inspect proof: ${fileName}`}
                                                 >
                                                   <img
-                                                    src={getCloudinaryThumbnail(s.screenshot_url, 150)}
+                                                    src={getCloudinaryThumbnail(display.screenshotUrl, 150)}
                                                     className="w-13 h-13 object-cover group-hover/img:scale-110 transition-transform duration-200"
-                                                    alt="Proof Thumbnail"
+                                                    alt={display.isHistoricalRejectedView ? 'Old Rejected Proof Thumbnail' : 'Proof Thumbnail'}
                                                   />
                                                   <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center text-white">
                                                     <Eye size={16} />
@@ -1337,22 +1309,22 @@ export function VerificationsView({
                                                   >
                                                     {fileName}
                                                   </span>
-                                                  {s.is_duplicate && (
+                                                  {!display.isHistoricalRejectedView && s.is_duplicate && (
                                                     <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-700 border border-amber-500/40 flex items-center gap-1 shrink-0 animate-pulse" title={`Duplicate of proof by ${s.duplicate_match?.student_name || s.duplicate_match_name || 'another student'}`}>
                                                       <AlertTriangle size={9} className="text-amber-500" /> Duplicate File
                                                     </span>
                                                   )}
                                                 </div>
                                                 <div className="flex items-center gap-1.5 pt-0.5">
-                                                  <span className="text-[10px] uppercase font-extrabold tracking-wider text-zinc-400">
-                                                    {isPdf ? 'PDF' : (fileName.split('.').pop() || 'IMG').toUpperCase()}
+                                                  <span className={cn("text-[10px] uppercase font-extrabold tracking-wider", display.isHistoricalRejectedView ? "text-red-500" : "text-zinc-400")}>
+                                                    {display.isHistoricalRejectedView ? `Original File • ${isPdf ? 'PDF' : (fileName.split('.').pop() || 'IMG').toUpperCase()}` : (isPdf ? 'PDF' : (fileName.split('.').pop() || 'IMG').toUpperCase())}
                                                   </span>
-                                                  {s.original_filename && (
+                                                  {display.originalFilename && (
                                                     <button
                                                       type="button"
                                                       onClick={(e) => {
                                                         e.stopPropagation();
-                                                        navigator.clipboard.writeText(s.original_filename!);
+                                                        navigator.clipboard.writeText(display.originalFilename!);
                                                         addToast('Filename copied to clipboard', 'info');
                                                       }}
                                                       className="text-zinc-400 hover:text-zinc-700 p-0.5 rounded transition-colors"
@@ -1365,8 +1337,24 @@ export function VerificationsView({
                                               </div>
                                             </div>
                                           );
-                                        })() : s.screenshot_url && s.screenshot_url.startsWith('PURGED') ? (
-                                          <span className="text-xs text-zinc-400 font-mono italic">Purged (30d+)</span>
+                                        })() : display.screenshotUrl && display.screenshotUrl.startsWith('PURGED') ? (
+                                          <div className="space-y-0.5 max-w-[200px]">
+                                            {display.originalFilename && (
+                                              <span className="font-mono text-xs font-bold text-zinc-800 block truncate" title={display.originalFilename}>
+                                                {display.originalFilename}
+                                              </span>
+                                            )}
+                                            <span className="text-xs text-zinc-400 font-mono italic block">Purged (30d+)</span>
+                                          </div>
+                                        ) : display.isHistoricalRejectedView ? (
+                                          <div className="space-y-0.5 max-w-[200px]">
+                                            {display.originalFilename && (
+                                              <span className="font-mono text-xs font-bold text-zinc-800 block truncate" title={display.originalFilename}>
+                                                {display.originalFilename}
+                                              </span>
+                                            )}
+                                            <span className="text-[11px] text-red-600 font-bold block">Deleted on resubmission (legacy)</span>
+                                          </div>
                                         ) : (
                                           <span className="text-xs text-zinc-400 font-mono italic">No File</span>
                                         )}
@@ -1376,7 +1364,7 @@ export function VerificationsView({
                                   <TD className="text-center">
                                     <div className="flex flex-col items-center gap-1">
                                       {renderStatusBadges(s)}
-                                      {s.is_duplicate && (
+                                      {!display.isHistoricalRejectedView && s.is_duplicate && (
                                         <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-700 border border-amber-500/40 flex items-center gap-1 shrink-0 animate-pulse" title={`Duplicate of proof by ${s.duplicate_match?.student_name || s.duplicate_match_name || 'another student'}`}>
                                           <AlertTriangle size={9} className="text-amber-500" /> Duplicate
                                         </span>
@@ -1395,7 +1383,7 @@ export function VerificationsView({
                                         <Eye size={13} className="text-zinc-600" /> Review
                                       </Button>
 
-                                      {s.status === 'SUBMITTED' && (
+                                      {verificationFilter !== 'REJECTED' && s.status === 'SUBMITTED' && (
                                         isCoordinator && String(s.user_id) === String(user?.id) ? (
                                           <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1 shadow-2xs" title="Your own submission must be verified by Class Advisor or HOD">
                                             <Clock size={12} className="text-amber-600" /> Own Submission (Advisor Review)
@@ -1421,12 +1409,12 @@ export function VerificationsView({
                                           </>
                                         )
                                       )}
-                                      {s.status === 'REJECTED' && (
+                                      {(verificationFilter === 'REJECTED' || s.status === 'REJECTED') && (
                                         <span className="text-xs text-red-500 font-semibold px-2 py-1 bg-red-50 rounded-lg border border-red-200">
                                           Rejected
                                         </span>
                                       )}
-                                      {s.status === 'VERIFIED' && (
+                                      {verificationFilter !== 'REJECTED' && s.status === 'VERIFIED' && (
                                         <span className="text-xs text-emerald-600 font-bold px-2 py-1 bg-emerald-50 rounded-lg border border-emerald-200 flex items-center gap-1">
                                           <CheckCircle2 size={13} /> Verified
                                         </span>
@@ -1468,7 +1456,8 @@ export function VerificationsView({
                                     </div>
                                   </TD>
                                 </TR>
-                              ))}
+                                );
+                              })}
                               {filtered.length > itemsPerPage && (
                                 <TR>
                                   <TD colSpan={7} className="bg-zinc-50/30">
@@ -1588,6 +1577,32 @@ export function VerificationsView({
                   <p className="text-xs text-zinc-600 dark:text-zinc-300 pt-1 border-t border-zinc-200/70 dark:border-zinc-800">
                     {r.feedback}
                   </p>
+                )}
+                {r.snapshot_screenshot_url && !String(r.snapshot_screenshot_url).startsWith('PURGED') && (
+                  <div className="pt-2 border-t border-zinc-200/70 dark:border-zinc-800 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {!String(r.snapshot_screenshot_url).toLowerCase().includes('.pdf') ? (
+                        <img
+                          src={getCloudinaryThumbnail(r.snapshot_screenshot_url, 80)}
+                          alt="Rejected proof snapshot"
+                          className="w-8 h-8 rounded-md object-cover border border-zinc-200 shrink-0"
+                        />
+                      ) : (
+                        <FileText size={16} className="text-red-500 shrink-0" />
+                      )}
+                      <span className="text-[11px] font-mono text-zinc-700 dark:text-zinc-300 truncate">
+                        {r.snapshot_original_filename || 'Rejected Proof'}
+                      </span>
+                    </div>
+                    <a
+                      href={r.snapshot_screenshot_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-bold text-indigo-600 hover:underline flex items-center gap-1 shrink-0"
+                    >
+                      <ExternalLink size={12} /> Open Proof
+                    </a>
+                  </div>
                 )}
               </div>
             ))}

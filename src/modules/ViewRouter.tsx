@@ -142,7 +142,7 @@ export function ViewRouter({ app }: { app: any }) {
           isFaculty={app.isFaculty}
           initialFilter={app.initialVerificationFilter}
           verifySubmission={app.verifySubmission}
-          onInspectSubmission={app.setInspectingSubmission}
+          onInspectSubmission={app.openInspectingSubmission}
           onOpenRejectionModal={app.setShowRejectionModal}
           onOpenTeamReviewModal={app.setTeamReviewModal}
           onRefresh={() => {
