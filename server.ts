@@ -5298,6 +5298,20 @@ async function startServer() {
   // Shared Submissions Data Query for /api/submissions and /api/refresh
   async function getSubmissionsDataForUser(dbUser: any) {
     let subsRes;
+    const rejectionHistoryJoin = `
+      LEFT JOIN (
+        SELECT DISTINCT ON (sr.submission_id)
+          sr.submission_id,
+          COUNT(*) OVER (PARTITION BY sr.submission_id)::int as rejection_count,
+          sr.created_at as last_rejected_at,
+          sr.feedback as last_rejection_feedback,
+          ru.full_name as last_rejected_by_name
+        FROM submission_reviews sr
+        LEFT JOIN users ru ON sr.reviewer_id = ru.id
+        WHERE sr.new_status = 'REJECTED'
+        ORDER BY sr.submission_id, sr.created_at DESC
+      ) rej ON rej.submission_id = ts.id
+    `;
     const baseQuery = `
       SELECT ts.*, 
              t.title as task_title, t.custom_field_label, COALESCE(t.custom_field_type, 'text') as custom_field_type, t.deadline as task_deadline, t.submission_type,
@@ -5307,7 +5321,11 @@ async function startServer() {
              c.name as class_name, c.year as class_year,
              d.name as department_name,
              vr.full_name as verified_by_name, vr.username as verified_by_username, vr.role as verified_by_role,
-             dup_u.full_name as dup_student_name, dup_u.register_number as dup_register_number, dup_ts.submitted_at as dup_submitted_at
+             dup_u.full_name as dup_student_name, dup_u.register_number as dup_register_number, dup_ts.submitted_at as dup_submitted_at,
+             COALESCE(rej.rejection_count, 0) as rejection_count,
+             rej.last_rejected_at,
+             rej.last_rejection_feedback,
+             rej.last_rejected_by_name
       FROM task_submissions ts
       JOIN tasks t ON ts.task_id = t.id
       JOIN users u ON ts.user_id = u.id
@@ -5316,6 +5334,7 @@ async function startServer() {
       LEFT JOIN users vr ON ts.verified_by_id = vr.id
       LEFT JOIN task_submissions dup_ts ON ts.duplicate_matched_submission_id = dup_ts.id
       LEFT JOIN users dup_u ON dup_ts.user_id = dup_u.id
+      ${rejectionHistoryJoin}
     `;
 
     try {
@@ -5353,7 +5372,11 @@ async function startServer() {
                    c.name as class_name, c.year as class_year,
                    d.name as department_name,
                    NULL as verified_by_name, NULL as verified_by_username, NULL as verified_by_role,
-                   dup_u.full_name as dup_student_name, dup_u.register_number as dup_register_number, dup_ts.submitted_at as dup_submitted_at
+                   dup_u.full_name as dup_student_name, dup_u.register_number as dup_register_number, dup_ts.submitted_at as dup_submitted_at,
+                   COALESCE(rej.rejection_count, 0) as rejection_count,
+                   rej.last_rejected_at,
+                   rej.last_rejection_feedback,
+                   rej.last_rejected_by_name
             FROM task_submissions ts
             JOIN tasks t ON ts.task_id = t.id
             JOIN users u ON ts.user_id = u.id
@@ -5361,6 +5384,7 @@ async function startServer() {
             LEFT JOIN departments d ON u.department_id = d.id
             LEFT JOIN task_submissions dup_ts ON ts.duplicate_matched_submission_id = dup_ts.id
             LEFT JOIN users dup_u ON dup_ts.user_id = dup_u.id
+            ${rejectionHistoryJoin}
           `;
           if (dbUser.role === 'STUDENT') {
             if (dbUser.is_coordinator && dbUser.class_id) {
@@ -5409,6 +5433,11 @@ async function startServer() {
       custom_field_value: s.custom_field_value,
       verification_note: s.verification_note,
       rejection_reason: s.rejection_reason,
+      rejection_count: Number(s.rejection_count || (s.status === 'REJECTED' || s.rejection_reason ? 1 : 0)),
+      was_rejected: Boolean(s.status === 'REJECTED' || (s.rejection_reason && String(s.rejection_reason).trim()) || Number(s.rejection_count || 0) > 0),
+      last_rejection_reason: s.rejection_reason || s.last_rejection_feedback || null,
+      last_rejected_at: s.last_rejected_at || null,
+      last_rejected_by_name: s.last_rejected_by_name || null,
       not_participating: s.not_participating,
       not_participating_reason: s.not_participating_reason,
       submitted_at: s.submitted_at,

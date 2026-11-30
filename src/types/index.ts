@@ -177,6 +177,11 @@ export interface Submission {
   original_filename?: string;
   verification_note?: string;
   rejection_reason?: string;
+  rejection_count?: number;
+  was_rejected?: boolean;
+  last_rejection_reason?: string | null;
+  last_rejected_at?: string | null;
+  last_rejected_by_name?: string | null;
   submitted_at: string;
   verified_at?: string;
   resubmission_count?: number;

@@ -606,10 +606,13 @@ export function SubmissionInspectorModal({
                     )}
                   </div>
                 )}
-                {inspectingSubmission.rejection_reason && (
+                {(inspectingSubmission.rejection_reason || inspectingSubmission.last_rejection_reason) && (
                   <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs space-y-0.5">
-                    <p className="font-extrabold text-red-900 uppercase text-[10px] tracking-wider">Rejection Feedback</p>
-                    <p className="text-red-800 font-medium">"{inspectingSubmission.rejection_reason}"</p>
+                    <p className="font-extrabold text-red-900 uppercase text-[10px] tracking-wider">
+                      {inspectingSubmission.status === 'REJECTED' ? 'Rejection Feedback' : 'Previous Rejection Feedback'}
+                      {inspectingSubmission.last_rejected_by_name ? ` • by ${inspectingSubmission.last_rejected_by_name}` : ''}
+                    </p>
+                    <p className="text-red-800 font-medium">"{inspectingSubmission.rejection_reason || inspectingSubmission.last_rejection_reason}"</p>
                   </div>
                 )}
               </div>

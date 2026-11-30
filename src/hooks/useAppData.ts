@@ -44,6 +44,14 @@ export function useAppData() {
     return 'LEETCODE';
   });
 
+  const [initialVerificationFilter, setInitialVerificationFilter] = useState<'PENDING' | 'VERIFIED' | 'REJECTED' | 'NOT INTERESTED' | 'ALL'>(() => {
+    if (typeof window !== 'undefined') {
+      const r = parseRouteFromPath(window.location.pathname);
+      return r.verificationFilter || 'PENDING';
+    }
+    return 'PENDING';
+  });
+
   const [publicPortfolioRegNo, setPublicPortfolioRegNo] = useState<string | null>(() => {
     if (typeof window !== 'undefined') {
       const r = parseRouteFromPath(window.location.pathname);
@@ -70,6 +78,7 @@ export function useAppData() {
       const r = parseRouteFromPath(window.location.pathname);
       if (r.view) setView(r.view);
       if (r.codingPlatformTab) setCodingPlatformTab(r.codingPlatformTab);
+      if (r.verificationFilter) setInitialVerificationFilter(r.verificationFilter);
       if (r.portfolioRegNo) setPublicPortfolioRegNo(r.portfolioRegNo);
       setFooterModal(r.footerModal || null);
     };
@@ -744,6 +753,10 @@ export function useAppData() {
           status,
           verification_note: status === 'VERIFIED' ? (customNote || s.verification_note) : s.verification_note,
           rejection_reason: status === 'REJECTED' ? (customReason || s.rejection_reason) : s.rejection_reason,
+          was_rejected: status === 'REJECTED' ? true : s.was_rejected,
+          rejection_count: status === 'REJECTED' ? (s.rejection_count || 0) + 1 : s.rejection_count,
+          last_rejection_reason: status === 'REJECTED' ? (customReason || s.last_rejection_reason || s.rejection_reason) : s.last_rejection_reason,
+          last_rejected_at: status === 'REJECTED' ? new Date().toISOString() : s.last_rejected_at,
           verified_at: new Date().toISOString()
         } : s));
         fetchSubmissions();
@@ -1360,6 +1373,7 @@ export function useAppData() {
     teamRejectionReason, setTeamRejectionReason,
     pendingVerificationCount,
     codingPlatformTab, setCodingPlatformTab,
+    initialVerificationFilter,
     footerModal, setFooterModal,
     fetchInitialData
   };

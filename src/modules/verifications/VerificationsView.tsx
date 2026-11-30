@@ -38,6 +38,7 @@ export interface VerificationsViewProps {
   isAdvisor: boolean;
   isCoordinator: boolean;
   isFaculty?: boolean;
+  initialFilter?: 'ALL' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'NOT INTERESTED';
   screenshotDownloadProgress?: any;
   downloadScreenshotsZip?: (taskId?: any, submissionsList?: any) => Promise<void>;
   downloadScreenshotsPdf?: (taskId?: any, submissionsList?: any) => Promise<void>;
@@ -64,6 +65,7 @@ export function VerificationsView({
   isAdvisor,
   isCoordinator,
   isFaculty = false,
+  initialFilter = 'PENDING',
   screenshotDownloadProgress = null,
   downloadScreenshotsZip,
   downloadScreenshotsPdf,
@@ -117,7 +119,8 @@ export function VerificationsView({
   };
 
   // Verification Filter States
-  const [verificationFilter, setVerificationFilter] = useState<'ALL' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'NOT INTERESTED'>('PENDING');
+  const [verificationFilter, setVerificationFilter] = useState<'ALL' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'NOT INTERESTED'>(initialFilter);
+  const [rejectionSubFilter, setRejectionSubFilter] = useState<'ALL' | 'ACTIVE' | 'RESUBMITTED'>('ALL');
   const [verificationTaskFilter, setVerificationTaskFilter] = useState('');
   const [verificationDeptFilter, setVerificationDeptFilter] = useState('');
   const [verificationClassFilter, setVerificationClassFilter] = useState('');
@@ -131,10 +134,14 @@ export function VerificationsView({
   const [reviewHistoryList, setReviewHistoryList] = useState<any[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(false);
 
+  useEffect(() => {
+    setVerificationFilter(initialFilter);
+  }, [initialFilter]);
+
   // Automatically reset page when any filter criteria changes
   useEffect(() => {
     setSubmissionPage(1);
-  }, [verificationFilter, verificationTaskFilter, verificationDeptFilter, verificationClassFilter, verificationYearFilter, submissionSearchTerm]);
+  }, [verificationFilter, rejectionSubFilter, verificationTaskFilter, verificationDeptFilter, verificationClassFilter, verificationYearFilter, submissionSearchTerm]);
 
   const fetchInitialData = () => {
     onRefresh();
@@ -179,7 +186,77 @@ export function VerificationsView({
     return [1, '...', current - 1, current, current + 1, '...', total];
   };
 
-    const getFilteredVerificationSubmissions = () => {
+  const hasRejectionHistory = (s: Submission) =>
+    s.status === 'REJECTED' ||
+    Boolean(s.was_rejected) ||
+    Boolean(s.rejection_reason && s.rejection_reason.trim()) ||
+    Boolean(s.last_rejection_reason && s.last_rejection_reason.trim()) ||
+    Number(s.rejection_count || 0) > 0;
+
+  const matchesBaseVerificationFilters = (s: Submission) => {
+    // Task filter
+    if (verificationTaskFilter && String(s.task_id) !== verificationTaskFilter) {
+      return false;
+    }
+
+    // Role / Scope filter
+    const subClassId = s.class_id ? String(s.class_id) : '';
+    const subDeptId = s.department_id ? String(s.department_id) : '';
+    const resolvedUserClassId = user?.class_id
+      ? String(user.class_id)
+      : classes.find(cls => cls.advisor_id === user?.id)?.id
+      ? String(classes.find(cls => cls.advisor_id === user?.id)?.id)
+      : '';
+    const userDeptId = user?.department_id ? String(user?.department_id) : '';
+
+    if (isAdvisor || isCoordinator) {
+      if (resolvedUserClassId && subClassId && subClassId !== resolvedUserClassId) return false;
+    } else if (isHOD || isFaculty) {
+      if (userDeptId && subDeptId && subDeptId !== userDeptId) return false;
+    }
+
+    // Department filter
+    if (verificationDeptFilter) {
+      if (subDeptId) {
+        if (subDeptId !== verificationDeptFilter) return false;
+      } else if (subClassId) {
+        const c = classes.find(cls => String(cls.id) === subClassId);
+        if (c && String(c.department_id) !== verificationDeptFilter) return false;
+      }
+    }
+
+    // Class filter
+    if (verificationClassFilter) {
+      if (subClassId && subClassId !== verificationClassFilter) return false;
+    }
+
+    // Year filter
+    if (verificationYearFilter) {
+      const subYear = s.class_year !== undefined && s.class_year !== null ? String(s.class_year) : '';
+      if (subYear) {
+        if (subYear !== verificationYearFilter) return false;
+      } else if (subClassId) {
+        const c = classes.find(cls => String(cls.id) === subClassId);
+        if (c && String(c.year) !== verificationYearFilter) return false;
+      }
+    }
+
+    // Search query
+    if (submissionSearchTerm) {
+      const q = submissionSearchTerm.toLowerCase();
+      const matchesName = s.student_name?.toLowerCase().includes(q);
+      const matchesReg = s.register_number?.toLowerCase().includes(q);
+      const matchesTask = s.task_title?.toLowerCase().includes(q);
+      const matchesField = s.custom_field_value?.toLowerCase().includes(q);
+      const matchesReason = s.not_participating_reason?.toLowerCase().includes(q);
+      const matchesRejection = (s.last_rejection_reason || s.rejection_reason)?.toLowerCase().includes(q);
+      if (!matchesName && !matchesReg && !matchesTask && !matchesField && !matchesReason && !matchesRejection) return false;
+    }
+
+    return true;
+  };
+
+  const getFilteredVerificationSubmissions = () => {
     return submissions.filter(s => {
       // 1. Filter by Status
       if (verificationFilter === 'ALL') {
@@ -188,71 +265,79 @@ export function VerificationsView({
         if (s.status !== 'SUBMITTED') return false;
       } else if (verificationFilter === 'NOT INTERESTED') {
         if (s.status !== 'NOT_PARTICIPATING') return false;
+      } else if (verificationFilter === 'REJECTED') {
+        if (!hasRejectionHistory(s)) return false;
+        if (rejectionSubFilter === 'ACTIVE' && s.status !== 'REJECTED') return false;
+        if (rejectionSubFilter === 'RESUBMITTED' && s.status === 'REJECTED') return false;
       } else {
         if (s.status !== verificationFilter) return false;
       }
 
-      // 2. Filter by Task
-      if (verificationTaskFilter && String(s.task_id) !== verificationTaskFilter) {
-        return false;
-      }
-
-      // 3. Role / Scope filter
-      const subClassId = s.class_id ? String(s.class_id) : '';
-      const subDeptId = s.department_id ? String(s.department_id) : '';
-      const resolvedUserClassId = user?.class_id
-        ? String(user.class_id)
-        : classes.find(cls => cls.advisor_id === user?.id)?.id
-        ? String(classes.find(cls => cls.advisor_id === user?.id)?.id)
-        : '';
-      const userDeptId = user?.department_id ? String(user?.department_id) : '';
-
-      if (isAdvisor || isCoordinator) {
-        if (resolvedUserClassId && subClassId && subClassId !== resolvedUserClassId) return false;
-      } else if (isHOD || isFaculty) {
-        if (userDeptId && subDeptId && subDeptId !== userDeptId) return false;
-      }
-
-      // 4. Department filter
-      if (verificationDeptFilter) {
-        const subDeptId = s.department_id ? String(s.department_id) : '';
-        if (subDeptId) {
-          if (subDeptId !== verificationDeptFilter) return false;
-        } else if (subClassId) {
-          const c = classes.find(cls => String(cls.id) === subClassId);
-          if (c && String(c.department_id) !== verificationDeptFilter) return false;
-        }
-      }
-
-      // 5. Class filter
-      if (verificationClassFilter) {
-        if (subClassId && subClassId !== verificationClassFilter) return false;
-      }
-
-      // 6. Year filter
-      if (verificationYearFilter) {
-        const subYear = s.class_year !== undefined && s.class_year !== null ? String(s.class_year) : '';
-        if (subYear) {
-          if (subYear !== verificationYearFilter) return false;
-        } else if (subClassId) {
-          const c = classes.find(cls => String(cls.id) === subClassId);
-          if (c && String(c.year) !== verificationYearFilter) return false;
-        }
-      }
-
-      // 7. Search query
-      if (submissionSearchTerm) {
-        const q = submissionSearchTerm.toLowerCase();
-        const matchesName = s.student_name?.toLowerCase().includes(q);
-        const matchesReg = s.register_number?.toLowerCase().includes(q);
-        const matchesTask = s.task_title?.toLowerCase().includes(q);
-        const matchesField = s.custom_field_value?.toLowerCase().includes(q);
-        const matchesReason = s.not_participating_reason?.toLowerCase().includes(q);
-        if (!matchesName && !matchesReg && !matchesTask && !matchesField && !matchesReason) return false;
-      }
-
-      return true;
+      return matchesBaseVerificationFilters(s);
     });
+  };
+
+  const rejectionStats = useMemo(() => {
+    const base = submissions.filter(s => matchesBaseVerificationFilters(s) && hasRejectionHistory(s));
+    return {
+      all: base.length,
+      active: base.filter(s => s.status === 'REJECTED').length,
+      resubmitted: base.filter(s => s.status !== 'REJECTED').length,
+    };
+  }, [submissions, verificationTaskFilter, verificationDeptFilter, verificationClassFilter, verificationYearFilter, submissionSearchTerm, user, classes, isAdvisor, isCoordinator, isHOD, isFaculty]);
+
+  const renderStatusBadges = (s: Submission) => {
+    const isPrevRejected = verificationFilter === 'REJECTED' && s.status !== 'REJECTED' && hasRejectionHistory(s);
+    if (isPrevRejected) {
+      return (
+        <div className="flex flex-col items-end md:items-center gap-1">
+          <Badge variant="danger" className="shrink-0 text-[10px] font-bold">
+            REJECTED
+          </Badge>
+          {s.status === 'SUBMITTED' ? (
+            <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+              Resubmitted{s.resubmission_count ? ` #${s.resubmission_count}` : ''} • Pending
+            </span>
+          ) : s.status === 'VERIFIED' ? (
+            <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+              Resubmitted • Verified
+            </span>
+          ) : (
+            <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-zinc-100 text-zinc-600 border border-zinc-200 whitespace-nowrap">
+              {s.status}
+            </span>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <Badge
+        variant={
+          s.status === 'VERIFIED' ? 'success' :
+          s.status === 'REJECTED' ? 'danger' : 'warning'
+        }
+        className={cn("shrink-0 text-[10px] font-bold", s.status === 'NOT_PARTICIPATING' ? 'bg-orange-100 text-orange-700 border-orange-200' : '')}
+      >
+        {s.status === 'SUBMITTED' ? 'PENDING' : s.status === 'NOT_PARTICIPATING' ? 'NOT INTERESTED' : s.status}
+      </Badge>
+    );
+  };
+
+  const renderRejectionFeedbackNote = (s: Submission) => {
+    const reasonText = (s.last_rejection_reason || s.rejection_reason || '').trim();
+    if (!reasonText) return null;
+    const shouldShow = verificationFilter === 'REJECTED' || s.status === 'REJECTED' || (s.status === 'SUBMITTED' && hasRejectionHistory(s));
+    if (!shouldShow) return null;
+
+    return (
+      <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-red-50/90 dark:bg-red-950/30 border border-red-200/80 dark:border-red-900/50 text-[11px] text-red-800 dark:text-red-300 leading-snug break-words max-w-xs">
+        <span className="font-extrabold uppercase text-[9px] tracking-wider text-red-600 dark:text-red-400">
+          Rejection Reason{s.last_rejected_by_name ? ` (${s.last_rejected_by_name})` : ''}:{' '}
+        </span>
+        <span className="font-medium">"{reasonText}"</span>
+      </div>
+    );
   };
 
 
@@ -376,7 +461,9 @@ export function VerificationsView({
                         </Button>
                         {(() => {
                           const currentFiltered = getFilteredVerificationSubmissions();
-                          const allPending = currentFiltered.filter(s => s.status === 'SUBMITTED' && !(isCoordinator && String(s.user_id) === String(user?.id)));
+                          const allPending = verificationFilter === 'REJECTED'
+                            ? []
+                            : currentFiltered.filter(s => s.status === 'SUBMITTED' && !(isCoordinator && String(s.user_id) === String(user?.id)));
                           const allPendingIds = allPending.map(s => s.id);
                           const isAllPendingSelected = allPendingIds.length > 0 && allPendingIds.every(id => selectedSubmissions.includes(id));
 
@@ -417,6 +504,30 @@ export function VerificationsView({
                         })()}
                       </div>
                     </div>
+
+                    {verificationFilter === 'REJECTED' && (
+                      <div className="flex items-center gap-1.5 flex-wrap mb-3">
+                        {[
+                          { key: 'ALL', label: `All Rejections (${rejectionStats.all})` },
+                          { key: 'ACTIVE', label: `Still Rejected (${rejectionStats.active})` },
+                          { key: 'RESUBMITTED', label: `Resubmitted (${rejectionStats.resubmitted})` },
+                        ].map(item => (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => setRejectionSubFilter(item.key as any)}
+                            className={cn(
+                              "px-3 py-1 rounded-full text-[11px] font-bold transition-all border cursor-pointer",
+                              rejectionSubFilter === item.key
+                                ? "bg-red-600 text-white border-red-600 shadow-xs"
+                                : "bg-red-50/70 dark:bg-red-950/20 text-red-700 dark:text-red-300 border-red-200/80 dark:border-red-900/40 hover:bg-red-100/80"
+                            )}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6 items-start">
                       <div className={cn((isHOD || isAdmin) ? "md:col-span-2" : "md:col-span-3", "relative self-start")}>
@@ -700,7 +811,9 @@ export function VerificationsView({
                           {/* ── Mobile Touch Cards Layout (< md) ─────────────── */}
                           <div className="block md:hidden space-y-3">
                             {(() => {
-                              const pagePending = paginated.filter(s => s.status === 'SUBMITTED').map(s => s.id);
+                              const pagePending = verificationFilter === 'REJECTED'
+                                ? []
+                                : paginated.filter(s => s.status === 'SUBMITTED').map(s => s.id);
                               const isPageSelected = pagePending.length > 0 && pagePending.every(id => selectedSubmissions.includes(id));
                               if (pagePending.length === 0) return null;
 
@@ -752,14 +865,14 @@ export function VerificationsView({
                                     className={cn(
                                       "p-3.5 rounded-2xl border-l-4 transition-all shadow-xs bg-white dark:bg-[#141418] space-y-3",
                                       s.status === 'VERIFIED' ? "border-l-emerald-500" :
-                                      s.status === 'REJECTED' ? "border-l-red-500" :
+                                      (s.status === 'REJECTED' || (verificationFilter === 'REJECTED' && hasRejectionHistory(s))) ? "border-l-red-500" :
                                       s.status === 'NOT_PARTICIPATING' ? "border-l-orange-400" :
                                       "border-l-amber-500"
                                     )}
                                   >
                                     <div className="flex items-start justify-between gap-2.5">
                                       <div className="flex items-center gap-2.5 min-w-0">
-                                        {s.status === 'SUBMITTED' && (
+                                        {verificationFilter !== 'REJECTED' && s.status === 'SUBMITTED' && (
                                           <input
                                             type="checkbox"
                                             className="w-4 h-4 rounded border-zinc-300 dark:border-zinc-700 cursor-pointer shrink-0 mt-0.5"
@@ -802,12 +915,7 @@ export function VerificationsView({
                                             <AlertTriangle size={10} className="text-amber-500" /> Duplicate File
                                           </span>
                                         )}
-                                        <Badge variant={
-                                          s.status === 'VERIFIED' ? 'success' :
-                                          s.status === 'REJECTED' ? 'danger' : 'warning'
-                                        } className={cn("shrink-0 text-[10px] font-bold", s.status === 'NOT_PARTICIPATING' ? 'bg-orange-100 text-orange-700 border-orange-200' : '')}>
-                                          {s.status === 'SUBMITTED' ? 'PENDING' : s.status === 'NOT_PARTICIPATING' ? 'NOT INTERESTED' : s.status}
-                                        </Badge>
+                                        {renderStatusBadges(s)}
                                       </div>
                                     </div>
 
@@ -821,6 +929,7 @@ export function VerificationsView({
                                           </span>
                                         ) : null}
                                       </div>
+                                      {renderRejectionFeedbackNote(s)}
                                     </div>
 
                                     {s.status === 'NOT_PARTICIPATING' && (
@@ -992,7 +1101,9 @@ export function VerificationsView({
                         <TR>
                           <TH className="w-12">
                             {(() => {
-                              const pagePending = paginated.filter(sub => sub.status === 'SUBMITTED').map(sub => sub.id);
+                              const pagePending = verificationFilter === 'REJECTED'
+                                ? []
+                                : paginated.filter(sub => sub.status === 'SUBMITTED').map(sub => sub.id);
                               const isPageSelected = pagePending.length > 0 && pagePending.every(id => selectedSubmissions.includes(id));
 
                               return (
@@ -1053,9 +1164,9 @@ export function VerificationsView({
                           return (
                             <>
                               {paginated.map(s => (
-                                <TR key={s.id} className={cn("border-l-4 transition-colors hover:bg-zinc-50/60", s.status === 'VERIFIED' ? "border-emerald-500" : s.status === 'REJECTED' ? "border-red-500" : s.status === 'NOT_PARTICIPATING' ? "border-orange-400" : "border-amber-500")}>
+                                <TR key={s.id} className={cn("border-l-4 transition-colors hover:bg-zinc-50/60", s.status === 'VERIFIED' ? "border-emerald-500" : (s.status === 'REJECTED' || (verificationFilter === 'REJECTED' && hasRejectionHistory(s))) ? "border-red-500" : s.status === 'NOT_PARTICIPATING' ? "border-orange-400" : "border-amber-500")}>
                                   <TD>
-                                    {s.status === 'SUBMITTED' && (
+                                    {verificationFilter !== 'REJECTED' && s.status === 'SUBMITTED' && (
                                       <input
                                         type="checkbox"
                                         className="w-4 h-4 rounded border-zinc-300 cursor-pointer"
@@ -1120,6 +1231,7 @@ export function VerificationsView({
                                           </span>
                                         ) : null}
                                       </div>
+                                      {renderRejectionFeedbackNote(s)}
                                     </div>
                                   </TD>
                                   {s.status === 'NOT_PARTICIPATING' ? (
@@ -1263,12 +1375,7 @@ export function VerificationsView({
                                   )}
                                   <TD className="text-center">
                                     <div className="flex flex-col items-center gap-1">
-                                      <Badge variant={
-                                        s.status === 'VERIFIED' ? 'success' :
-                                          s.status === 'REJECTED' ? 'danger' : 'warning'
-                                      } className={s.status === 'NOT_PARTICIPATING' ? 'bg-orange-100 text-orange-700 border-orange-200' : ''}>
-                                        {s.status === 'SUBMITTED' ? 'PENDING' : s.status === 'NOT_PARTICIPATING' ? 'NOT INTERESTED' : s.status}
-                                      </Badge>
+                                      {renderStatusBadges(s)}
                                       {s.is_duplicate && (
                                         <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-700 border border-amber-500/40 flex items-center gap-1 shrink-0 animate-pulse" title={`Duplicate of proof by ${s.duplicate_match?.student_name || s.duplicate_match_name || 'another student'}`}>
                                           <AlertTriangle size={9} className="text-amber-500" /> Duplicate
