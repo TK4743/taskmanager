@@ -309,28 +309,73 @@ export function TasksView({
     }
   };
 
-  const handleTaskPreview = (e: React.FormEvent) => {
-    e.preventDefault();
+  const validateNewTask = (): string | null => {
+    if (!newTask.title || !newTask.title.trim()) {
+      addToast('Please enter a task title.', 'error');
+      return null;
+    }
     if (!newTask.category || !newTask.category.trim()) {
       addToast('Please select a category for the task.', 'error');
-      return;
+      return null;
+    }
+    const extLink = (newTask.external_link || '').trim();
+    if (extLink) {
+      try {
+        const parsed = new URL(extLink);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          addToast('External link must start with http:// or https://', 'error');
+          return null;
+        }
+      } catch {
+        addToast('Please enter a valid External Link URL (starting with http:// or https://).', 'error');
+        return null;
+      }
+    }
+    if (!newTask.deadline || !newTask.deadline.trim()) {
+      addToast('Please select a deadline date and time.', 'error');
+      return null;
+    }
+    const parsedDeadline = new Date(newTask.deadline);
+    if (isNaN(parsedDeadline.getTime())) {
+      addToast('Please enter a valid deadline date and time.', 'error');
+      return null;
+    }
+    if (!newTask.screenshot_instruction || !newTask.screenshot_instruction.trim()) {
+      addToast('Please select or enter a screenshot instruction.', 'error');
+      return null;
+    }
+    if (!newTask.custom_field_label || !newTask.custom_field_label.trim()) {
+      addToast('Please select or enter a custom verification field label.', 'error');
+      return null;
+    }
+    if (!newTask.description || !newTask.description.trim()) {
+      addToast('Please enter a task description.', 'error');
+      return null;
+    }
+    if (newTask.submission_type === 'TEAM') {
+      const minTeam = Number(newTask.min_team_size) || 2;
+      const maxTeam = Number(newTask.max_team_size) || 5;
+      if (minTeam < 2 || maxTeam < minTeam) {
+        addToast('Maximum team size must be greater than or equal to minimum team size (min 2).', 'error');
+        return null;
+      }
     }
     if (isHOD && (!newTask.class_ids || newTask.class_ids.length === 0)) {
       addToast('Please select at least one class for the task.', 'error');
-      return;
+      return null;
     }
+    return parsedDeadline.toISOString();
+  };
+
+  const handleTaskPreview = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validateNewTask()) return;
     setShowTaskPreview(true);
   };
 
   const createTask = async () => {
-    if (!newTask.category || !newTask.category.trim()) {
-      addToast('Please select a category for the task.', 'error');
-      return;
-    }
-    if (isHOD && (!newTask.class_ids || newTask.class_ids.length === 0)) {
-      addToast('Please select at least one class for the task.', 'error');
-      return;
-    }
+    const deadlineIso = validateNewTask();
+    if (!deadlineIso) return;
 
     setIsUploadingPoster(true);
     let poster_url: string | null = null;
@@ -359,6 +404,11 @@ export function TasksView({
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           ...newTask,
+          title: newTask.title.trim(),
+          external_link: newTask.external_link.trim(),
+          screenshot_instruction: newTask.screenshot_instruction.trim(),
+          custom_field_label: newTask.custom_field_label.trim(),
+          deadline: deadlineIso,
           poster_url,
           poster_cloudinary_public_id
         })
@@ -383,7 +433,7 @@ export function TasksView({
         }
         setIsCustomScreenshot(false);
         setIsCustomFieldLabel(false);
-        setNewTask({ title: '', description: '', category: 'Competition', external_link: '', deadline: '', screenshot_instruction: '', custom_field_label: '', department_id: '', class_ids: [], submission_type: 'INDIVIDUAL', min_team_size: 2, max_team_size: 5 });
+        setNewTask({ title: '', description: '', category: '', external_link: '', deadline: '', screenshot_instruction: '', custom_field_label: '', department_id: '', class_ids: [], submission_type: 'INDIVIDUAL', min_team_size: 2, max_team_size: 5 });
         setPosterFile(null);
         setPosterPreview(null);
         setShowTaskPreview(false);
@@ -1055,7 +1105,7 @@ export function TasksView({
                               <ImageIcon size={18} /> Live Preview
                             </Button>
                             <Button type="button" onClick={createTask} disabled={isUploadingPoster} className="flex-1">
-                              {isUploadingPoster ? <Loader2 size={18} className="animate-spin" /> : <ClipboardList size={18} />} Post Task
+                              {isUploadingPoster ? <><Loader2 size={18} className="animate-spin" /> Posting...</> : <><ClipboardList size={18} /> Post Task</>}
                             </Button>
                           </div>
                         </form>
@@ -1821,13 +1871,37 @@ export function TasksView({
 
                   <div className="flex-1 overflow-y-auto pr-2 -mr-2 custom-scrollbar">
                     <Card className="border border-zinc-200 shadow-sm p-4 md:p-6 mb-6">
+                      {posterPreview && (
+                        <div className="relative mb-5 rounded-xl overflow-hidden bg-zinc-950 border border-zinc-200 max-h-80 flex items-center justify-center">
+                          {posterPreview === 'PDF_DOCUMENT' ? (
+                            <div className="w-full p-6 bg-gradient-to-r from-red-900/80 via-zinc-900 to-zinc-950 text-white flex items-center justify-between">
+                              <div className="flex items-center gap-3">
+                                <div className="p-3 bg-red-600 text-white rounded-xl shadow-lg">
+                                  <FileText size={28} />
+                                </div>
+                                <div>
+                                  <p className="text-sm font-bold text-white">{posterFile?.name || 'Event_Poster.pdf'}</p>
+                                  <p className="text-xs text-zinc-400 font-medium">Event / Hackathon Poster (PDF)</p>
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <img src={posterPreview} alt="Poster preview" className="w-full h-full max-h-80 object-cover object-center" />
+                          )}
+                        </div>
+                      )}
                       <div className="flex flex-col md:flex-row justify-between items-start mb-4 gap-4">
                         <div className="space-y-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className={cn("px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border flex items-center gap-1.5", catStyle)}>
                               {renderCategoryIcon(newTask.category, 12)}
                               <span>{newTask.category || 'General'}</span>
                             </span>
+                            {newTask.submission_type === 'TEAM' && (
+                              <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center gap-1">
+                                <Users size={12} /> Team (Min {newTask.min_team_size || 2} - Max {newTask.max_team_size || 5})
+                              </span>
+                            )}
                             <h4 translate="no" className="font-bold text-zinc-900 text-lg md:text-xl break-words notranslate">{newTask.title || "Untitled Task"}</h4>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
@@ -1835,9 +1909,18 @@ export function TasksView({
                             <span className="hidden md:inline">•</span>
                             <span>{new Date().toLocaleDateString()}</span>
                             <span className="hidden md:inline">•</span>
-                            <span className="px-2 py-0.5 rounded-full border border-transparent whitespace-nowrap bg-blue-50 text-blue-600 border-blue-100">
-                              Class Task
-                            </span>
+                            {Array.isArray(newTask.class_ids) && newTask.class_ids.length > 0 ? (
+                              <span className="bg-purple-50 text-purple-600 border border-purple-100 px-2.5 py-0.5 rounded-full text-xs font-semibold">
+                                {newTask.class_ids.map(id => classes.find(c => String(c.id) === String(id))?.name || id).join(', ')}
+                              </span>
+                            ) : (
+                              <span className={cn(
+                                "px-2 py-0.5 rounded-full border border-transparent whitespace-nowrap",
+                                (newTask.department_id || !isAdmin) ? "bg-blue-50 text-blue-600 border-blue-100" : "bg-orange-50 text-orange-600 border-orange-100"
+                              )}>
+                                {(newTask.department_id || !isAdmin) ? 'Class Task' : 'Global Task'}
+                              </span>
+                            )}
                             <span className="hidden md:inline">•</span>
                             <span className="bg-zinc-100 text-zinc-600 px-2.5 py-0.5 rounded-full flex items-center gap-1.5 whitespace-nowrap border border-zinc-200">
                               <Users size={12} /> 0 students submitted
@@ -1944,8 +2027,10 @@ export function TasksView({
                   </div>
 
                   <div className="mt-6 pt-4 border-t border-zinc-100 flex gap-4 shrink-0">
-                    <Button variant="secondary" className="flex-1" onClick={() => setShowTaskPreview(false)}>Back to Edit</Button>
-                    <Button className="flex-1" onClick={() => { createTask(); setShowTaskPreview(false); }}>Publish Task</Button>
+                    <Button variant="secondary" className="flex-1" disabled={isUploadingPoster} onClick={() => setShowTaskPreview(false)}>Back to Edit</Button>
+                    <Button className="flex-1" disabled={isUploadingPoster} onClick={createTask}>
+                      {isUploadingPoster ? <><Loader2 size={16} className="animate-spin" /> Publishing...</> : 'Publish Task'}
+                    </Button>
                   </div>
                 </motion.div>
               </div>

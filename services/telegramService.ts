@@ -2385,14 +2385,14 @@ export async function notifyNewTaskCreated(task: {
   const normalizedGroupChatId = groupChatId ? String(groupChatId).trim() : '';
   if (normalizedGroupChatId) {
     console.log(`[Telegram Notifications] 🚀 Sending new task alert for "${task.title}" to group chat: ${normalizedGroupChatId}`);
-    sendTelegramMessage(normalizedGroupChatId, html, { reply_markup: keyboard }).catch(err => {
+    await sendTelegramMessage(normalizedGroupChatId, html, { reply_markup: keyboard }).catch(err => {
       console.error('[Telegram] Failed to send new task alert to group:', err);
     });
   } else {
     const adminChatId = getAdminChatId();
     if (adminChatId) {
       console.log(`[Telegram Notifications] Sending new task alert to admin chat: ${adminChatId}`);
-      sendTelegramMessage(adminChatId, html, { reply_markup: keyboard }).catch(() => { });
+      await sendTelegramMessage(adminChatId, html, { reply_markup: keyboard }).catch(() => { });
     }
   }
 
@@ -2518,14 +2518,14 @@ export async function notifyTaskReopened(task: {
   const normalizedGroupChatId = groupChatId ? String(groupChatId).trim() : '';
   if (normalizedGroupChatId) {
     console.log(`[Telegram Notifications] 🚀 Sending reopened task alert for "${task.title}" to group chat: ${normalizedGroupChatId}`);
-    sendTelegramMessage(normalizedGroupChatId, html, { reply_markup: keyboard }).catch(err => {
+    await sendTelegramMessage(normalizedGroupChatId, html, { reply_markup: keyboard }).catch(err => {
       console.error('[Telegram] Failed to send reopened task alert to group:', err);
     });
   } else {
     const adminChatId = getAdminChatId();
     if (adminChatId) {
       console.log(`[Telegram Notifications] Sending reopened task alert to admin chat: ${adminChatId}`);
-      sendTelegramMessage(adminChatId, html, { reply_markup: keyboard }).catch(() => { });
+      await sendTelegramMessage(adminChatId, html, { reply_markup: keyboard }).catch(() => { });
     }
   }
 
@@ -2607,7 +2607,7 @@ export async function notifyTaskSubmissionReceived(studentId: string, taskId: st
       ]
     };
 
-    sendTelegramMessage(user.telegram_chat_id, html, { reply_markup: keyboard }).catch(() => { });
+    await sendTelegramMessage(user.telegram_chat_id, html, { reply_markup: keyboard }).catch(() => { });
   } catch (err) {
     console.error('[Telegram] notifyTaskSubmissionReceived error:', err);
   }
@@ -2635,17 +2635,21 @@ export async function notifySubmissionVerifiedOrRejected(
     const sub = subRes.rows[0];
     if (!sub) return;
 
+    const dispatches: Promise<any>[] = [];
+
     // 1. Dispatch Automated Email Notification (Brevo / Resend)
     if (sub.email) {
-      sendTaskStatusEmail({
-        to: sub.email,
-        studentName: sub.full_name,
-        registerNumber: sub.register_number,
-        taskTitle: sub.task_title,
-        status,
-        noteOrReason,
-        portalUrl: getPortalUrl()
-      }).catch(err => console.error('[Email Notification Error]:', err));
+      dispatches.push(
+        sendTaskStatusEmail({
+          to: sub.email,
+          studentName: sub.full_name,
+          registerNumber: sub.register_number,
+          taskTitle: sub.task_title,
+          status,
+          noteOrReason,
+          portalUrl: getPortalUrl()
+        }).catch(err => console.error('[Email Notification Error]:', err))
+      );
     }
 
     // 2. Dispatch Telegram Bot Direct Alert
@@ -2696,7 +2700,11 @@ export async function notifySubmissionVerifiedOrRejected(
         };
       }
 
-      sendTelegramMessage(sub.telegram_chat_id, html, { reply_markup: keyboard }).catch(() => { });
+      dispatches.push(sendTelegramMessage(sub.telegram_chat_id, html, { reply_markup: keyboard }).catch(() => { }));
+    }
+
+    if (dispatches.length > 0) {
+      await Promise.allSettled(dispatches);
     }
   } catch (err) {
     console.error('[Notification Dispatch] notifySubmissionVerifiedOrRejected error:', err);
@@ -2708,8 +2716,10 @@ export async function notifySubmissionVerifiedOrRejected(
  */
 export async function notifySubmissionBatchVerified(submissionIds: string[]): Promise<void> {
   if (!submissionIds || submissionIds.length === 0) return;
-  for (const sid of submissionIds) {
-    notifySubmissionVerifiedOrRejected(sid, 'VERIFIED').catch(() => { });
+  const BATCH_SIZE = 10;
+  for (let i = 0; i < submissionIds.length; i += BATCH_SIZE) {
+    const batch = submissionIds.slice(i, i + BATCH_SIZE);
+    await Promise.allSettled(batch.map(sid => notifySubmissionVerifiedOrRejected(sid, 'VERIFIED')));
   }
 }
 

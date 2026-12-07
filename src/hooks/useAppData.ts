@@ -704,13 +704,15 @@ export function useAppData() {
   }, [token, addToast]);
 
   const handleExtendDeadlineAndReopen = useCallback(async (taskId: string | number, deadlineIso: string) => {
+    const parsedDeadline = new Date(deadlineIso);
+    const normalizedDeadlineIso = !isNaN(parsedDeadline.getTime()) ? parsedDeadline.toISOString() : deadlineIso;
     const previousTasks = [...tasks];
-    setTasks(prev => prev.map(t => String(t.id) === String(taskId) ? { ...t, status: 'OPEN', deadline: deadlineIso } : t));
+    setTasks(prev => prev.map(t => String(t.id) === String(taskId) ? { ...t, status: 'OPEN', deadline: normalizedDeadlineIso } : t));
     try {
       const res = await fetch(`${API_URL}/api/tasks/${taskId}/reopen`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ deadline: deadlineIso })
+        body: JSON.stringify({ deadline: normalizedDeadlineIso })
       });
       if (res.ok) {
         setExtendingTask(null);

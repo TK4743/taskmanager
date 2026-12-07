@@ -632,6 +632,107 @@ try {
   testsFailed++;
 }
 
+// ── TEST GROUP 8: TASK DESCRIPTION FORMATTING & SERVERLESS EMAIL DELIVERY ──
+console.log('\n--- Test Group 8: Bold/Italic Formatting & Serverless Email Delivery Gates ---');
+try {
+  const esbuild = require('esbuild');
+  const React = require('react');
+  const ReactDOMServer = require('react-dom/server');
+
+  const ftdBundle = esbuild.buildSync({
+    entryPoints: [path.resolve('src/components/common/FormattedTaskDescription.tsx')],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    external: ['react', 'react-dom'],
+    write: false,
+  });
+
+  const mod = { exports: {} };
+  const fn = new Function('exports', 'require', 'module', ftdBundle.outputFiles[0].text);
+  fn(mod.exports, require, mod);
+  const { FormattedTaskDescription } = mod.exports;
+  const renderHtml = (content) =>
+    ReactDOMServer.renderToStaticMarkup(React.createElement(FormattedTaskDescription, { content }));
+
+  // 1. Bold, italic, bold+italic, nested, HTML tags, URL underscores, and multi-line blocks
+  const boldHtml = renderHtml('**Bold Heading**');
+  assert(boldHtml.includes('<strong') && boldHtml.includes('Bold Heading</strong>'), 'Renders **bold** as <strong>');
+
+  const italicHtml = renderHtml('*Italic Note*');
+  assert(italicHtml.includes('<em') && italicHtml.includes('Italic Note</em>'), 'Renders *italic* as <em>');
+
+  const boldItalicHtml = renderHtml('***Bold And Italic***');
+  assert(
+    boldItalicHtml.includes('<strong') && boldItalicHtml.includes('<em') && boldItalicHtml.includes('Bold And Italic</em></strong>'),
+    'Renders ***bold italic*** as nested <strong><em>'
+  );
+
+  const nestedHtml = renderHtml('**Bold with *nested italic* inside**');
+  assert(
+    nestedHtml.includes('<strong') && nestedHtml.includes('Bold with ') && nestedHtml.includes('nested italic</em>'),
+    'Renders nested *italic* inside **bold** cleanly'
+  );
+
+  const htmlTagNested = renderHtml('<b><i>HTML Bold Italic</i></b>');
+  assert(
+    htmlTagNested.includes('<strong') && htmlTagNested.includes('<em') && htmlTagNested.includes('HTML Bold Italic</em>'),
+    'Recursively parses nested <b><i> tags'
+  );
+
+  const multilineRealWorld = renderHtml(
+    '**About the Contest\nThermax flagship programme.\n\nBuilding on success.\n**\nhttps://www.naukri.com/campus/apps?utm_campaign=naukri_campus_promo&utm_medium=email'
+  );
+  assert(
+    !multilineRealWorld.includes('**') &&
+    multilineRealWorld.includes('About the Contest</strong>') &&
+    multilineRealWorld.includes('Thermax flagship programme.</strong>') &&
+    multilineRealWorld.includes('Building on success.</strong>') &&
+    multilineRealWorld.includes('<a ') &&
+    multilineRealWorld.includes('utm_campaign=naukri_campus_promo'),
+    'Normalizes multi-line **...** blocks across paragraphs and preserves URL underscores'
+  );
+
+  const editorSrc = fs.readFileSync(path.resolve('src/components/common/TaskDescriptionEditor.tsx'), 'utf8');
+  assert(
+    editorSrc.includes('getEmphasisState') && editorSrc.includes('wrapEmphasis') && editorSrc.includes('surroundingLen'),
+    'TaskDescriptionEditor supports Bold+Italic toggle state machine and surrounding marker detection'
+  );
+
+  const tasksViewSrc = fs.readFileSync(path.resolve('src/modules/tasks/TasksView.tsx'), 'utf8');
+  assert(
+    tasksViewSrc.includes('deadline: deadlineIso') && tasksViewSrc.includes('validateNewTask') && tasksViewSrc.includes('posterPreview &&'),
+    'TasksView converts deadline to ISO UTC, validates required fields, and renders poster in Live Preview'
+  );
+
+  const catDropdownSrc = fs.readFileSync(path.resolve('src/components/common/CategoryDropdown.tsx'), 'utf8');
+  assert(!/<form[\s>]/.test(catDropdownSrc), 'CategoryDropdown does not nest <form> inside TasksView <form>');
+
+  const serverSrc = fs.readFileSync(path.resolve('server.ts'), 'utf8');
+  const postTasksSlice = serverSrc.slice(
+    serverSrc.indexOf("app.post('/api/tasks',"),
+    serverSrc.indexOf("app.patch('/api/tasks/:id/status',")
+  );
+  assert(
+    /async function runPostResponseWork/.test(serverSrc) &&
+    /runPostResponseWork\(\s*'NewTaskNotifications'/.test(postTasksSlice) &&
+    /notifyNewTaskCreatedEmail\(/.test(postTasksSlice) &&
+    /department_id:\s*t\.department_id/.test(postTasksSlice),
+    'POST /api/tasks dispatches new task emails/Telegram/push via serverless-safe runPostResponseWork'
+  );
+
+  const emailSvcSrc = fs.readFileSync(path.resolve('services/emailService.ts'), 'utf8');
+  assert(
+    /timeZone:\s*'Asia\/Kolkata'/.test(emailSvcSrc.slice(emailSvcSrc.indexOf('export async function sendNewTaskPostedEmail'), emailSvcSrc.indexOf('export async function notifyNewTaskCreatedEmail'))) &&
+    /AbortSignal\.timeout/.test(emailSvcSrc) &&
+    /department_id\?:\s*string \| null/.test(emailSvcSrc),
+    'emailService formats task deadlines in Asia/Kolkata IST, enforces fetch timeouts, and scopes department tasks'
+  );
+} catch (err) {
+  console.error('  [ERROR] Group 8 failed:', err);
+  testsFailed++;
+}
+
 console.log('\n==============================================================');
 console.log(`TOTAL TESTS: ${testsPassed + testsFailed} | PASSED: ${testsPassed} | FAILED: ${testsFailed}`);
 console.log('==============================================================');

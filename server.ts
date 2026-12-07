@@ -501,6 +501,24 @@ export function uploadBufferToCloudinary(
 async function startServer() {
   const isVercel = Boolean(process.env.VERCEL);
 
+  // On Vercel serverless, unawaited promises / setImmediate callbacks are frozen once res.json returns.
+  // Await post-response dispatches before completing the HTTP response on Vercel, while keeping persistent servers instant.
+  async function runPostResponseWork(label: string, sendResponse: () => void, fn: () => Promise<any>) {
+    if (isVercel) {
+      try {
+        await fn();
+      } catch (err: any) {
+        console.error(`[${label} Serverless Dispatch Error]:`, err?.message || err);
+      }
+      sendResponse();
+    } else {
+      sendResponse();
+      setImmediate(() => {
+        fn().catch((err: any) => console.error(`[${label} Background Dispatch Error]:`, err?.message || err));
+      });
+    }
+  }
+
   // Initialize PostgreSQL database schemas and essential column migrations across all environments.
   // The fast schema check (<15ms) avoids blocking cold starts while ensuring table parity.
   if (process.env.DATABASE_URL) {
@@ -3492,13 +3510,19 @@ async function startServer() {
         await client.query('INSERT INTO task_classes (task_id, class_id) VALUES ($1, $2)', [t.id, cid]);
       }
 
-      if (clsIds.length > 0) {
+      let effectiveClassIds = [...clsIds].map((cid: any) => String(cid));
+      if (effectiveClassIds.length === 0 && deptId) {
+        const deptClsRes = await client.query('SELECT id FROM classes WHERE department_id = $1', [deptId]);
+        effectiveClassIds = deptClsRes.rows.map((r: any) => String(r.id));
+      }
+
+      if (effectiveClassIds.length > 0) {
         await client.query(
           `INSERT INTO notifications (user_id, message, type, title, status, is_read, sent_at, created_at)
            SELECT id, $1, 'NEW_TASK', 'New Task Assigned', 'SENT', FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
            FROM users
            WHERE class_id = ANY($2::uuid[]) AND role = 'STUDENT'`,
-          [`New task posted by ${dbUser.full_name || 'Faculty'}: "${t.title}"`, clsIds]
+          [`New task posted by ${dbUser.full_name || 'Faculty'}: "${t.title}"`, effectiveClassIds]
         );
 
         // Notify Class Advisors of those classes (if not the creator)
@@ -3507,7 +3531,7 @@ async function startServer() {
            SELECT id, $1, 'NEW_TASK', 'Class Task Assigned', 'SENT', FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
            FROM users
            WHERE class_id = ANY($2::uuid[]) AND role = 'CLASS_ADVISOR' AND id != $3`,
-          [`New task posted for your class by ${dbUser.full_name || 'Faculty'}: "${t.title}"`, clsIds, dbUser.id]
+          [`New task posted for your class by ${dbUser.full_name || 'Faculty'}: "${t.title}"`, effectiveClassIds, dbUser.id]
         );
 
         // Notify HOD & Supreme Admin if task created by Advisor or Coordinator
@@ -3520,39 +3544,19 @@ async function startServer() {
             [`Task "${t.title}" posted by ${dbUser.full_name || dbUser.role}`, dbUser.id]
           );
         }
+      } else {
+        await client.query(
+          `INSERT INTO notifications (user_id, message, type, title, status, is_read, sent_at, created_at)
+           SELECT id, $1, 'NEW_TASK', 'New Task Assigned', 'SENT', FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+           FROM users
+           WHERE role IN ('STUDENT', 'CLASS_ADVISOR') AND id != $2`,
+          [`New global task posted by ${dbUser.full_name || 'Admin'}: "${t.title}"`, dbUser.id]
+        );
       }
 
       await client.query('COMMIT');
       invalidateApiCache('tasks_');
       invalidateApiCache('notifs_');
-
-      // Dispatch real-time Telegram notification to assigned classes & group
-      notifyNewTaskCreated({
-        id: t.id,
-        title: t.title,
-        category: t.category,
-        deadline: t.deadline,
-        creator_name: dbUser.full_name
-      }, clsIds).catch(err => console.error('[Telegram Notify Task Error]:', err));
-
-      // Dispatch real-time Institutional Email notification to assigned classes
-      notifyNewTaskCreatedEmail({
-        id: t.id,
-        title: t.title,
-        category: t.category,
-        deadline: t.deadline,
-        creator_name: dbUser.full_name,
-        submission_type: t.submission_type
-      }, clsIds).catch(err => console.error('[Email Notify Task Error]:', err));
-
-      // Dispatch real-time Web Push notification to students' mobile/desktop lock-screens
-      const pushTitle = `📌 New Task: ${t.title}`;
-      const pushBody = `Posted by ${dbUser.full_name || 'Faculty'}. Category: ${t.category || 'General'}`;
-      if (clsIds.length > 0) {
-        sendPushToClasses(clsIds, { title: pushTitle, body: pushBody, url: '/' }).catch(e => console.error('[Push Task Error]:', e));
-      } else {
-        sendPushToAll({ title: pushTitle, body: pushBody, url: '/' }).catch(e => console.error('[Push Task Error]:', e));
-      }
 
       broadcastTaskEvent({
         type: 'TASK_CREATED',
@@ -3568,26 +3572,56 @@ async function startServer() {
         }
       });
 
-      res.json({
-        id: t.id,
-        title: t.title,
-        description: t.description,
-        category: t.category,
-        external_link: t.external_link,
-        deadline: t.deadline,
-        screenshot_instruction: t.screenshot_instruction,
-        custom_field_label: t.custom_field_label,
-        creator_name: dbUser.full_name,
-        department_id: t.department_id,
-        class_ids: clsIds,
-        status: t.status,
-        submission_type: t.submission_type || 'INDIVIDUAL',
-        min_team_size: t.min_team_size || 2,
-        max_team_size: t.max_team_size || 5,
-        created_at: t.created_at,
-        poster_url: t.poster_url || null,
-        poster_cloudinary_public_id: t.poster_cloudinary_public_id || null,
-      });
+      const pushTitle = `📌 New Task: ${t.title}`;
+      const pushBody = `Posted by ${dbUser.full_name || 'Faculty'}. Category: ${t.category || 'General'}`;
+
+      await runPostResponseWork(
+        'NewTaskNotifications',
+        () => res.json({
+          id: t.id,
+          title: t.title,
+          description: t.description,
+          category: t.category,
+          external_link: t.external_link,
+          deadline: t.deadline,
+          screenshot_instruction: t.screenshot_instruction,
+          custom_field_label: t.custom_field_label,
+          creator_name: dbUser.full_name,
+          department_id: t.department_id,
+          class_ids: clsIds,
+          status: t.status,
+          submission_type: t.submission_type || 'INDIVIDUAL',
+          min_team_size: t.min_team_size || 2,
+          max_team_size: t.max_team_size || 5,
+          created_at: t.created_at,
+          poster_url: t.poster_url || null,
+          poster_cloudinary_public_id: t.poster_cloudinary_public_id || null,
+        }),
+        async () => {
+          await Promise.allSettled([
+            notifyNewTaskCreated({
+              id: t.id,
+              title: t.title,
+              category: t.category,
+              deadline: t.deadline,
+              creator_name: dbUser.full_name
+            }, effectiveClassIds).catch(err => console.error('[Telegram Notify Task Error]:', err)),
+            notifyNewTaskCreatedEmail({
+              id: t.id,
+              title: t.title,
+              category: t.category,
+              deadline: t.deadline,
+              creator_name: dbUser.full_name,
+              submission_type: t.submission_type,
+              department_id: t.department_id
+            }, effectiveClassIds).catch(err => console.error('[Email Notify Task Error]:', err)),
+            (effectiveClassIds.length > 0
+              ? sendPushToClasses(effectiveClassIds, { title: pushTitle, body: pushBody, url: '/' })
+              : sendPushToAll({ title: pushTitle, body: pushBody, url: '/' })
+            ).catch(e => console.error('[Push Task Error]:', e))
+          ]);
+        }
+      );
     } catch (err: any) {
       await client.query('ROLLBACK');
       console.error("Task Creation Error DB:", err);
@@ -3624,6 +3658,8 @@ async function startServer() {
     const previousStatus = task.status;
     await pool.query('UPDATE tasks SET status = $1, updated_at = NOW() WHERE id = $2', [status, req.params.id]);
 
+    invalidateApiCache('tasks_');
+
     if (status === 'OPEN' && previousStatus !== 'OPEN') {
       // Re-fetch the task deadline after UPDATE so notifications always show the current value
       const freshTaskRes = await pool.query('SELECT deadline FROM tasks WHERE id = $1 LIMIT 1', [req.params.id]);
@@ -3635,40 +3671,39 @@ async function startServer() {
         await notifyAdvisorsOfClasses(taskClassIds, `Task "${task.title}" was reopened by ${req.user.full_name || req.user.role}.`, 'TASK_REOPENED', 'Task Reopened', req.user.id);
       }
 
-      // 2. Telegram Bot Group & Personal Notification Dispatch
-      notifyTaskReopened({
-        id: task.id,
-        title: task.title,
-        category: task.category,
-        deadline: freshDeadline,
-        reopened_by: req.user.full_name || req.user.role
-      }, taskClassIds).catch(err => console.error('[Telegram Reopen Task Error]:', err));
+      const pushTitle = `🔄 Task Reopened: ${task.title}`;
+      const pushBody = `Task reopened by ${req.user.full_name || 'Admin'}. Please submit your work!`;
 
-      // 3. Multi-Node Institutional Email Notification Dispatch
-      notifyTaskReopenedEmail({
-        id: task.id,
-        title: task.title,
-        category: task.category,
-        deadline: freshDeadline,
-        reopened_by: req.user.full_name || req.user.role,
-        submission_type: task.submission_type
-      }, taskClassIds).catch(err => console.error('[Email Reopen Task Error]:', err));
-
-      // 4. Web Push Notification Dispatch
-      try {
-        const pushTitle = `🔄 Task Reopened: ${task.title}`;
-        const pushBody = `Task reopened by ${req.user.full_name || 'Admin'}. Please submit your work!`;
-        if (taskClassIds.length > 0) {
-          sendPushToClasses(taskClassIds, { title: pushTitle, body: pushBody, url: '/' }).catch(e => console.error('[Push Reopen Task Error]:', e));
-        } else {
-          sendPushToAll({ title: pushTitle, body: pushBody, url: '/' }).catch(e => console.error('[Push Reopen Task Error]:', e));
+      await runPostResponseWork(
+        'TaskStatusReopenNotifications',
+        () => res.json({ success: true, status }),
+        async () => {
+          await Promise.allSettled([
+            notifyTaskReopened({
+              id: task.id,
+              title: task.title,
+              category: task.category,
+              deadline: freshDeadline,
+              reopened_by: req.user.full_name || req.user.role
+            }, taskClassIds).catch(err => console.error('[Telegram Reopen Task Error]:', err)),
+            notifyTaskReopenedEmail({
+              id: task.id,
+              title: task.title,
+              category: task.category,
+              deadline: freshDeadline,
+              reopened_by: req.user.full_name || req.user.role,
+              submission_type: task.submission_type
+            }, taskClassIds).catch(err => console.error('[Email Reopen Task Error]:', err)),
+            (taskClassIds.length > 0
+              ? sendPushToClasses(taskClassIds, { title: pushTitle, body: pushBody, url: '/' })
+              : sendPushToAll({ title: pushTitle, body: pushBody, url: '/' })
+            ).catch(e => console.error('[Push Reopen Task Error]:', e))
+          ]);
         }
-      } catch (pushErr) {
-        console.error('[Push Notification Reopen Error]:', pushErr);
-      }
+      );
+      return;
     }
 
-    invalidateApiCache('tasks_');
     res.json({ success: true, status });
   });
 
@@ -3750,48 +3785,38 @@ async function startServer() {
         }
       }
 
-      // 2. 🚀 Telegram Group & Personal Notification Dispatch
-      notifyTaskReopened({
-        id: task.id,
-        title: task.title,
-        category: task.category,
-        deadline: newDeadline,
-        reopened_by: req.user.full_name || req.user.role
-      }, taskClassIds).catch(err => console.error('[Telegram Reopen Task Error]:', err));
+      // 2, 3, 4. Telegram, Email, & Web Push Notification Dispatch (concurrent & awaited on serverless)
+      const pushTitle = `🔄 Task Reopened: ${task.title}`;
+      const pushBody = `Deadline extended to ${newDeadline.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}. Please submit your work!`;
 
-      // 3. 📧 Multi-Node Institutional Email Notification Dispatch
-      notifyTaskReopenedEmail({
-        id: task.id,
-        title: task.title,
-        category: task.category,
-        deadline: newDeadline,
-        reopened_by: req.user.full_name || req.user.role,
-        submission_type: task.submission_type
-      }, taskClassIds).catch(err => console.error('[Email Reopen Task Error]:', err));
-
-      // 4. 📱 Web Push Notification Dispatch
-      try {
-        const pushTitle = `🔄 Task Reopened: ${task.title}`;
-        const pushBody = `Deadline extended to ${newDeadline.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}. Please submit your work!`;
-        if (taskClassIds.length > 0) {
-          await sendPushToClasses(taskClassIds, { title: pushTitle, body: pushBody, url: '/' }).catch(e => console.error('[Push Reopen Task Error]:', e));
-        } else {
-          await sendPushToAll({ title: pushTitle, body: pushBody, url: '/' }).catch(e => console.error('[Push Reopen Task Error]:', e));
-        }
-      } catch (pushErr) {
-        console.error('[Push Notification Reopen Error]:', pushErr);
-      }
+      await Promise.allSettled([
+        notifyTaskReopened({
+          id: task.id,
+          title: task.title,
+          category: task.category,
+          deadline: newDeadline,
+          reopened_by: req.user.full_name || req.user.role
+        }, taskClassIds).catch(err => console.error('[Telegram Reopen Task Error]:', err)),
+        notifyTaskReopenedEmail({
+          id: task.id,
+          title: task.title,
+          category: task.category,
+          deadline: newDeadline,
+          reopened_by: req.user.full_name || req.user.role,
+          submission_type: task.submission_type
+        }, taskClassIds).catch(err => console.error('[Email Reopen Task Error]:', err)),
+        (taskClassIds.length > 0
+          ? sendPushToClasses(taskClassIds, { title: pushTitle, body: pushBody, url: '/' })
+          : sendPushToAll({ title: pushTitle, body: pushBody, url: '/' })
+        ).catch(e => console.error('[Push Reopen Task Error]:', e))
+      ]);
     };
 
-    if (isVercel) {
-      await dispatchNotifications().catch(e => console.error('[Reopen Notification Error]:', e));
-      res.json({ success: true, deadline: newDeadline.toISOString(), status: 'OPEN' });
-    } else {
-      res.json({ success: true, deadline: newDeadline.toISOString(), status: 'OPEN' });
-      setImmediate(() => {
-        dispatchNotifications().catch(e => console.error('[Reopen Notification Error]:', e));
-      });
-    }
+    await runPostResponseWork(
+      'ReopenNotification',
+      () => res.json({ success: true, deadline: newDeadline.toISOString(), status: 'OPEN' }),
+      dispatchNotifications
+    );
   });
 
   // ── Fetch Incomplete / Pending Students for a Task ───────────────────────────
@@ -5765,51 +5790,62 @@ async function startServer() {
 
         // 1. In-App + Chrome Notification to Student
         await createInAppNotification(req.user.id, `Your submission for "${task.title}" has been resubmitted and is awaiting verification.`, 'TASK_SUBMITTED', 'Submission Received');
-        sendPushToUser(req.user.id, {
-          title: '📤 Task Resubmitted',
-          body: `Your submission for "${task.title}" is pending review.`,
-          url: '/'
-        }).catch(() => {});
+
+        const asyncDispatches: Promise<any>[] = [
+          sendPushToUser(req.user.id, {
+            title: '📤 Task Resubmitted',
+            body: `Your submission for "${task.title}" is pending review.`,
+            url: '/'
+          }).catch(() => {}),
+          notifyTaskSubmissionReceived(req.user.id, task_id).catch(err => console.error('[Telegram Notify Submission Error]:', err))
+        ];
 
         // 2. In-App + Chrome Notification to HOD, Class Advisor & Coordinators
         if (req.user.class_id) {
           const studentLabel = `${req.user.full_name || 'Student'}${req.user.register_number ? ` (${req.user.register_number})` : ''}`;
-          
-          // Advisor
-          await notifyAdvisorsOfClasses([req.user.class_id], `${studentLabel} resubmitted task "${task.title}" for verification.`, 'SUBMISSION_RECEIVED', 'New Submission', req.user.id);
-          sendPushToClassAdvisors([req.user.class_id], {
-            title: '📥 New Task Submission to Verify',
-            body: `${studentLabel} resubmitted "${task.title}".`,
-            url: '/'
-          }).catch(() => {});
 
-          // Coordinator
+          await notifyAdvisorsOfClasses([req.user.class_id], `${studentLabel} resubmitted task "${task.title}" for verification.`, 'SUBMISSION_RECEIVED', 'New Submission', req.user.id);
+          asyncDispatches.push(
+            sendPushToClassAdvisors([req.user.class_id], {
+              title: '📥 New Task Submission to Verify',
+              body: `${studentLabel} resubmitted "${task.title}".`,
+              url: '/'
+            }).catch(() => {})
+          );
+
           const coordRes = await pool.query(`SELECT id FROM users WHERE class_id = $1 AND role = 'STUDENT' AND is_coordinator = TRUE AND id != $2`, [req.user.class_id, req.user.id]);
           const coordIds = coordRes.rows.map((r: any) => r.id);
           if (coordIds.length > 0) {
             await createInAppNotification(coordIds, `${studentLabel} resubmitted task "${task.title}" for verification.`, 'SUBMISSION_RECEIVED', 'New Submission');
-            sendPushToCoordinators(req.user.class_id, {
-              title: '📥 New Submission to Verify',
-              body: `${studentLabel} resubmitted "${task.title}".`,
-              url: '/'
-            }, req.user.id).catch(() => {});
+            asyncDispatches.push(
+              sendPushToCoordinators(req.user.class_id, {
+                title: '📥 New Submission to Verify',
+                body: `${studentLabel} resubmitted "${task.title}".`,
+                url: '/'
+              }, req.user.id).catch(() => {})
+            );
           }
 
-          // HOD & Supreme Admin
           await notifyLeadership(req.user.department_id, `${studentLabel} resubmitted task "${task.title}".`, 'SUBMISSION_RECEIVED', 'Submission Received', req.user.id);
-          sendPushToRole('HOD', {
-            title: '📥 Department Task Submission',
-            body: `${studentLabel} submitted work for "${task.title}".`,
-            url: '/'
-          }, req.user.department_id).catch(() => {});
+          asyncDispatches.push(
+            sendPushToRole('HOD', {
+              title: '📥 Department Task Submission',
+              body: `${studentLabel} submitted work for "${task.title}".`,
+              url: '/'
+            }, req.user.department_id).catch(() => {})
+          );
         }
 
-        notifyTaskSubmissionReceived(req.user.id, task_id).catch(err => console.error('[Telegram Notify Submission Error]:', err));
         invalidateApiCache('tasks_');
         invalidateApiCache('submissions_');
         invalidateApiCache('notifs_');
         invalidateApiCache(`stats_coord_${req.user.class_id}`);
-        return res.json({ success: true, id: existing.id });
+        await runPostResponseWork(
+          'ResubmissionNotifications',
+          () => res.json({ success: true, id: existing.id }),
+          () => Promise.allSettled(asyncDispatches)
+        );
+        return;
       }
 
       let subRes: any;
@@ -5848,51 +5884,61 @@ async function startServer() {
 
       // 1. In-App + Chrome Notification to Student
       await createInAppNotification(req.user.id, `Your submission for "${task.title}" has been received and is awaiting verification.`, 'TASK_SUBMITTED', 'Submission Received');
-      sendPushToUser(req.user.id, {
-        title: '📤 Task Submitted Successfully',
-        body: `Your submission for "${task.title}" is pending verification.`,
-        url: '/'
-      }).catch(() => {});
+
+      const submitDispatches: Promise<any>[] = [
+        sendPushToUser(req.user.id, {
+          title: '📤 Task Submitted Successfully',
+          body: `Your submission for "${task.title}" is pending verification.`,
+          url: '/'
+        }).catch(() => {}),
+        notifyTaskSubmissionReceived(req.user.id, task_id).catch(err => console.error('[Telegram Notify Submission Error]:', err))
+      ];
 
       // 2. In-App + Chrome Notification to HOD, Class Advisor & Coordinators
       if (req.user.class_id) {
         const studentLabel = `${req.user.full_name || 'Student'}${req.user.register_number ? ` (${req.user.register_number})` : ''}`;
 
-        // Advisor
         await notifyAdvisorsOfClasses([req.user.class_id], `${studentLabel} submitted task "${task.title}" for verification.`, 'SUBMISSION_RECEIVED', 'New Submission', req.user.id);
-        sendPushToClassAdvisors([req.user.class_id], {
-          title: '📥 New Task Submission to Verify',
-          body: `${studentLabel} submitted "${task.title}".`,
-          url: '/'
-        }).catch(() => {});
+        submitDispatches.push(
+          sendPushToClassAdvisors([req.user.class_id], {
+            title: '📥 New Task Submission to Verify',
+            body: `${studentLabel} submitted "${task.title}".`,
+            url: '/'
+          }).catch(() => {})
+        );
 
-        // Coordinator
         const coordRes = await pool.query(`SELECT id FROM users WHERE class_id = $1 AND role = 'STUDENT' AND is_coordinator = TRUE AND id != $2`, [req.user.class_id, req.user.id]);
         const coordIds = coordRes.rows.map((r: any) => r.id);
         if (coordIds.length > 0) {
           await createInAppNotification(coordIds, `${studentLabel} submitted task "${task.title}" for verification.`, 'SUBMISSION_RECEIVED', 'New Submission');
-          sendPushToCoordinators(req.user.class_id, {
-            title: '📥 New Submission to Verify',
-            body: `${studentLabel} submitted "${task.title}".`,
-            url: '/'
-          }, req.user.id).catch(() => {});
+          submitDispatches.push(
+            sendPushToCoordinators(req.user.class_id, {
+              title: '📥 New Submission to Verify',
+              body: `${studentLabel} submitted "${task.title}".`,
+              url: '/'
+            }, req.user.id).catch(() => {})
+          );
         }
 
-        // HOD & Supreme Admin
         await notifyLeadership(req.user.department_id, `${studentLabel} submitted task "${task.title}".`, 'SUBMISSION_RECEIVED', 'Submission Received', req.user.id);
-        sendPushToRole('HOD', {
-          title: '📥 Department Task Submission',
-          body: `${studentLabel} submitted work for "${task.title}".`,
-          url: '/'
-        }, req.user.department_id).catch(() => {});
+        submitDispatches.push(
+          sendPushToRole('HOD', {
+            title: '📥 Department Task Submission',
+            body: `${studentLabel} submitted work for "${task.title}".`,
+            url: '/'
+          }, req.user.department_id).catch(() => {})
+        );
       }
 
-      notifyTaskSubmissionReceived(req.user.id, task_id).catch(err => console.error('[Telegram Notify Submission Error]:', err));
       invalidateApiCache('tasks_');
       invalidateApiCache('submissions_');
       invalidateApiCache('notifs_');
       invalidateApiCache(`stats_coord_${req.user.class_id}`);
-      res.json({ success: true, id: subRes.rows[0].id });
+      await runPostResponseWork(
+        'SubmissionNotifications',
+        () => res.json({ success: true, id: subRes.rows[0].id }),
+        () => Promise.allSettled(submitDispatches)
+      );
     } catch (err: any) {
       // Bug 3: Handle race condition — two simultaneous requests both passed the SELECT check
       // and now one fails on the UNIQUE(task_id, user_id) constraint
@@ -6032,33 +6078,27 @@ async function startServer() {
         console.warn('[Batch Verify In-App Notif Error]:', e.message);
       }
 
-      notifySubmissionBatchVerified(submission_ids).catch(err => console.error('[Telegram Batch Verify Error]:', err));
-      
-      // Dispatch Web Push notification to verified students
-      try {
-        const r = await pool.query('SELECT DISTINCT user_id FROM task_submissions WHERE id = ANY($1::uuid[])', [submission_ids]);
-        const uIds = r.rows.map(x => x.user_id);
-        if (uIds.length > 0) {
-          await sendPushToUsers(uIds, {
-            title: '✅ Tasks Verified!',
-            body: `Your submissions have been approved by ${req.user.full_name || 'Faculty'}.`,
-            url: '/'
-          });
-        }
-      } catch (e: any) {
-        console.error('[Push Batch Verify Error]:', e);
-      }
+      await Promise.allSettled([
+        notifySubmissionBatchVerified(submission_ids).catch(err => console.error('[Telegram Batch Verify Error]:', err)),
+        (async () => {
+          const r = await pool.query('SELECT DISTINCT user_id FROM task_submissions WHERE id = ANY($1::uuid[])', [submission_ids]);
+          const uIds = r.rows.map(x => x.user_id);
+          if (uIds.length > 0) {
+            await sendPushToUsers(uIds, {
+              title: '✅ Tasks Verified!',
+              body: `Your submissions have been approved by ${req.user.full_name || 'Faculty'}.`,
+              url: '/'
+            });
+          }
+        })().catch((e: any) => console.error('[Push Batch Verify Error]:', e))
+      ]);
     };
 
-    if (isVercel) {
-      await dispatchBatchNotifications().catch(e => console.error('[Batch Notification Error]:', e));
-      res.json({ success: true, count: submission_ids.length });
-    } else {
-      res.json({ success: true, count: submission_ids.length });
-      setImmediate(() => {
-        dispatchBatchNotifications().catch(e => console.error('[Batch Notification Error]:', e));
-      });
-    }
+    await runPostResponseWork(
+      'BatchVerifyNotifications',
+      () => res.json({ success: true, count: submission_ids.length }),
+      dispatchBatchNotifications
+    );
   });
 
   app.patch('/api/submissions/:id/verify', authenticate, authorize(['HOD', 'SUPREME_ADMIN', 'STUDENT', 'CLASS_ADVISOR']), async (req: any, res) => {
@@ -6188,11 +6228,7 @@ async function startServer() {
       }
     });
 
-    // Instant HTTP response back to user (< 30ms)
-    res.json({ success: true, status });
-
-    // Background asynchronous notification dispatch
-    setImmediate(async () => {
+    const dispatchVerifyNotifications = async () => {
       try {
         const taskRes = await pool.query('SELECT title FROM tasks WHERE id = $1 LIMIT 1', [sub.task_id]);
         const taskTitle = taskRes.rows[0] ? taskRes.rows[0].title : 'Task';
@@ -6203,38 +6239,56 @@ async function startServer() {
         const statusIcon = status === 'VERIFIED' ? '✅' : '❌';
         const statusTitle = status === 'VERIFIED' ? 'Task Approved & Verified' : 'Submission Rejected';
 
-        // 1. In-App + Chrome Push Notification to the Student
-        await createInAppNotification(sub.user_id, message, status, statusTitle);
-        sendPushToUser(sub.user_id, {
-          title: `${statusIcon} ${statusTitle}: ${taskTitle}`,
-          body: status === 'VERIFIED'
-            ? `Your submission has been verified.${verification_note ? ` Note: ${verification_note}` : ''}`
-            : `Your submission was rejected. Reason: ${rejection_reason || 'Please review and resubmit.'}`,
-          url: '/'
-        }).catch(() => {});
+        const parallelNotifs: Promise<any>[] = [
+          createInAppNotification(sub.user_id, message, status, statusTitle).catch(() => {}),
+          sendPushToUser(sub.user_id, {
+            title: `${statusIcon} ${statusTitle}: ${taskTitle}`,
+            body: status === 'VERIFIED'
+              ? `Your submission has been verified.${verification_note ? ` Note: ${verification_note}` : ''}`
+              : `Your submission was rejected. Reason: ${rejection_reason || 'Please review and resubmit.'}`,
+            url: '/'
+          }).catch(() => {}),
+          notifySubmissionVerifiedOrRejected(
+            req.params.id,
+            status,
+            status === 'VERIFIED' ? verification_note : rejection_reason
+          ).catch(err => console.error('[Telegram Notify Verify Error]:', err))
+        ];
 
         // 2. In-App Notification to Class Advisor & Coordinators
         if (sub.class_id) {
           const verifierLabel = req.user.full_name || (req.user.is_coordinator ? 'Coordinator' : req.user.role);
-          await notifyAdvisorsOfClasses([sub.class_id], `${verifierLabel} ${status === 'VERIFIED' ? 'approved' : 'rejected'} a submission for "${taskTitle}".`, 'SUBMISSION_VERIFIED', `Task ${status === 'VERIFIED' ? 'Approved' : 'Rejected'}`, req.user.id);
-          
+          parallelNotifs.push(
+            notifyAdvisorsOfClasses([sub.class_id], `${verifierLabel} ${status === 'VERIFIED' ? 'approved' : 'rejected'} a submission for "${taskTitle}".`, 'SUBMISSION_VERIFIED', `Task ${status === 'VERIFIED' ? 'Approved' : 'Rejected'}`, req.user.id).catch(() => {})
+          );
+
           const coordRes = await pool.query(`SELECT id FROM users WHERE class_id = $1 AND role = 'STUDENT' AND is_coordinator = TRUE AND id != $2`, [sub.class_id, req.user.id]);
           const coordIds = coordRes.rows.map((r: any) => r.id);
           if (coordIds.length > 0) {
-            await createInAppNotification(coordIds, `${verifierLabel} ${status === 'VERIFIED' ? 'approved' : 'rejected'} a submission for "${taskTitle}".`, 'SUBMISSION_VERIFIED', `Task ${status === 'VERIFIED' ? 'Approved' : 'Rejected'}`);
+            parallelNotifs.push(
+              createInAppNotification(coordIds, `${verifierLabel} ${status === 'VERIFIED' ? 'approved' : 'rejected'} a submission for "${taskTitle}".`, 'SUBMISSION_VERIFIED', `Task ${status === 'VERIFIED' ? 'Approved' : 'Rejected'}`).catch(() => {})
+            );
           }
         }
 
         // 3. In-App Notification to HOD
         if (sub.department_id) {
-          await notifyLeadership(sub.department_id, `${req.user.full_name || 'Faculty'} ${status === 'VERIFIED' ? 'approved' : 'rejected'} a submission for "${taskTitle}".`, 'SUBMISSION_VERIFIED', `Task ${status === 'VERIFIED' ? 'Approved' : 'Rejected'}`, req.user.id);
+          parallelNotifs.push(
+            notifyLeadership(sub.department_id, `${req.user.full_name || 'Faculty'} ${status === 'VERIFIED' ? 'approved' : 'rejected'} a submission for "${taskTitle}".`, 'SUBMISSION_VERIFIED', `Task ${status === 'VERIFIED' ? 'Approved' : 'Rejected'}`, req.user.id).catch(() => {})
+          );
         }
 
-        notifySubmissionVerifiedOrRejected(req.params.id, status, status === 'VERIFIED' ? verification_note : rejection_reason).catch(err => console.error('[Telegram Notify Verify Error]:', err));
+        await Promise.allSettled(parallelNotifs);
       } catch (err) {
         console.warn('[Async Verify Notification Error]:', err);
       }
-    });
+    };
+
+    await runPostResponseWork(
+      'VerifyNotification',
+      () => res.json({ success: true, status }),
+      dispatchVerifyNotifications
+    );
   });
 
   app.get('/api/submissions/:id/reviews', authenticate, async (req: any, res) => {
@@ -7799,6 +7853,7 @@ async function startServer() {
     // Multi-class notice creation handling
     if (scope === 'CLASS' && Array.isArray(class_ids) && class_ids.length > 0) {
       const insertedNotices: any[] = [];
+      const multiNoticePromises: Promise<any>[] = [];
       for (const cid of class_ids) {
         if (!cid) continue;
         const result = await pool.query(`
@@ -7816,12 +7871,26 @@ async function startServer() {
         // Trigger in-app notification
         await notifyStudentsInClasses([cid], `📢 Announcement: ${result.rows[0].title}`, 'NOTICE', 'Class Announcement');
         await notifyAdvisorsOfClasses([cid], `📢 Announcement: ${result.rows[0].title}`, 'NOTICE', 'Class Announcement', u.id);
-        // Trigger email announcement asynchronously
-        notifyNoticeBoardAnnouncementEmail(result.rows[0]).catch(e => console.error('[Email Notice Multi] Error:', e));
+        multiNoticePromises.push(
+          notifyNoticeBoardAnnouncementEmail(result.rows[0]).catch(e => console.error('[Email Notice Multi] Error:', e)),
+          sendPushToClasses([cid], {
+            title: `📢 Notice: ${result.rows[0].title}`,
+            body: result.rows[0].description ? (result.rows[0].description.length > 100 ? result.rows[0].description.slice(0, 97) + '...' : result.rows[0].description) : 'New announcement posted on the Notice Board.',
+            url: '/?view=notice-board',
+            icon: '/logo.png',
+            badge: '/badge.png',
+            tag: `notice-${result.rows[0].id}`
+          }).catch(() => {})
+        );
       }
       invalidateApiCache('notices_');
       invalidateApiCache('notifs_');
-      return res.status(201).json(insertedNotices[0] || { success: true });
+      await runPostResponseWork(
+        'NoticeMultiBroadcast',
+        () => res.status(201).json(insertedNotices[0] || { success: true }),
+        () => Promise.allSettled(multiNoticePromises)
+      );
+      return;
     }
 
     const clsId = u.role === 'CLASS_ADVISOR' ? (class_id || u.class_id || null) : (class_id || null);
@@ -7838,7 +7907,8 @@ async function startServer() {
       u.id, publish_at || new Date().toISOString(), expire_at || null,
     ]);
 
-    // Trigger in-app, email & push announcement asynchronously
+    const noticeDispatches: Promise<any>[] = [];
+    // Trigger in-app, email & push announcement
     if (result.rows[0]) {
       const nRow = result.rows[0];
 
@@ -7865,32 +7935,42 @@ async function startServer() {
         console.warn('[Notice In-App Notif Error]:', e.message);
       }
 
-      notifyNoticeBoardAnnouncementEmail(nRow).catch(e => console.error('[Email Notice] Error:', e));
+      noticeDispatches.push(
+        notifyNoticeBoardAnnouncementEmail(nRow).catch(e => console.error('[Email Notice] Error:', e))
+      );
 
       const pushTitle = `📢 Notice: ${nRow.title}`;
       const pushBody = nRow.description ? (nRow.description.length > 100 ? nRow.description.slice(0, 97) + '...' : nRow.description) : 'New announcement posted on the Notice Board.';
       if (nRow.scope === 'ALL') {
-        sendPushToAll({ title: pushTitle, body: pushBody, url: '/?view=notice-board', icon: '/logo.png', badge: '/badge.png', tag: `notice-${nRow.id}` }).catch(() => {});
+        noticeDispatches.push(sendPushToAll({ title: pushTitle, body: pushBody, url: '/?view=notice-board', icon: '/logo.png', badge: '/badge.png', tag: `notice-${nRow.id}` }).catch(() => {}));
       } else if (nRow.class_id) {
-        sendPushToClasses([nRow.class_id], { title: pushTitle, body: pushBody, url: '/?view=notice-board', icon: '/logo.png', badge: '/badge.png', tag: `notice-${nRow.id}` }).catch(() => {});
+        noticeDispatches.push(sendPushToClasses([nRow.class_id], { title: pushTitle, body: pushBody, url: '/?view=notice-board', icon: '/logo.png', badge: '/badge.png', tag: `notice-${nRow.id}` }).catch(() => {}));
       } else if (nRow.year) {
-        pool.query('SELECT id FROM classes WHERE year = $1 AND department_id = $2', [nRow.year, nRow.department_id])
-          .then(cr => {
-            const cids = cr.rows.map((x: any) => x.id);
-            if (cids.length > 0) sendPushToClasses(cids, { title: pushTitle, body: pushBody, url: '/?view=notice-board', icon: '/logo.png', badge: '/badge.png', tag: `notice-${nRow.id}` }).catch(() => {});
-          }).catch(() => {});
+        noticeDispatches.push(
+          pool.query('SELECT id FROM classes WHERE year = $1 AND department_id = $2', [nRow.year, nRow.department_id])
+            .then(cr => {
+              const cids = cr.rows.map((x: any) => x.id);
+              if (cids.length > 0) return sendPushToClasses(cids, { title: pushTitle, body: pushBody, url: '/?view=notice-board', icon: '/logo.png', badge: '/badge.png', tag: `notice-${nRow.id}` });
+            }).catch(() => {})
+        );
       } else if (nRow.department_id) {
-        pool.query('SELECT id FROM classes WHERE department_id = $1', [nRow.department_id])
-          .then(cr => {
-            const cids = cr.rows.map((x: any) => x.id);
-            if (cids.length > 0) sendPushToClasses(cids, { title: pushTitle, body: pushBody, url: '/?view=notice-board', icon: '/logo.png', badge: '/badge.png', tag: `notice-${nRow.id}` }).catch(() => {});
-          }).catch(() => {});
+        noticeDispatches.push(
+          pool.query('SELECT id FROM classes WHERE department_id = $1', [nRow.department_id])
+            .then(cr => {
+              const cids = cr.rows.map((x: any) => x.id);
+              if (cids.length > 0) return sendPushToClasses(cids, { title: pushTitle, body: pushBody, url: '/?view=notice-board', icon: '/logo.png', badge: '/badge.png', tag: `notice-${nRow.id}` });
+            }).catch(() => {})
+        );
       }
     }
 
     invalidateApiCache('notices_');
     invalidateApiCache('notifs_');
-    res.status(201).json(result.rows[0]);
+    await runPostResponseWork(
+      'NoticeBroadcast',
+      () => res.status(201).json(result.rows[0]),
+      () => Promise.allSettled(noticeDispatches)
+    );
   }));
 
   // PUT /api/notices/:id
@@ -7971,10 +8051,11 @@ async function startServer() {
     const isHOD = req.user.role === 'HOD';
     if (!isCreator && !isAdmin && !isHOD) return res.status(403).json({ error: 'Forbidden' });
 
-    // Trigger asynchronous broadcast
-    notifyNoticeBoardAnnouncementEmail(notice).catch(e => console.error('[Email Notice Broadcast] Error:', e));
-
-    res.json({ success: true, message: `Email broadcast queued for notice: ${notice.title}` });
+    await runPostResponseWork(
+      'NoticeManualBroadcast',
+      () => res.json({ success: true, message: `Email broadcast queued for notice: ${notice.title}` }),
+      () => notifyNoticeBoardAnnouncementEmail(notice).catch(e => console.error('[Email Notice Broadcast] Error:', e))
+    );
   }));
 
   // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
@@ -11422,55 +11503,62 @@ async function startServer() {
     }
 
     // ── 📧 Automated Scorecard Email Notification ──────────────────────────
-    if (uRes.rows.length > 0 && uRes.rows[0].email) {
-      const studentEmail = uRes.rows[0].email;
-      sendAptitudeAssessmentResultEmail({
-        to: studentEmail,
-        studentName: targetName,
-        registerNumber: targetRegNo,
-        trackTitle,
-        trackType: track_type,
-        scorePercentage,
-        correctCount,
-        totalQuestions,
-        cutoffPercentage,
-        isPassed,
-        timeTakenSeconds: time_taken_seconds,
-        categoryBreakdown,
-        strengths,
-        gaps,
-        proctorPhotoUrl: proctor_photo_url || null
-      }).then(emailRes => {
-        if (emailRes.success) {
-          console.log(`[Assessment Email] ✅ Scorecard email dispatched to ${studentEmail} (${emailRes.messageId})`);
-        } else {
-          console.warn(`[Assessment Email] ⚠️ Could not send scorecard email to ${studentEmail}:`, emailRes.error);
+    const dispatchAptitudeEmail = async () => {
+      if (uRes.rows.length > 0 && uRes.rows[0].email) {
+        const studentEmail = uRes.rows[0].email;
+        try {
+          const emailRes = await sendAptitudeAssessmentResultEmail({
+            to: studentEmail,
+            studentName: targetName,
+            registerNumber: targetRegNo,
+            trackTitle,
+            trackType: track_type,
+            scorePercentage,
+            correctCount,
+            totalQuestions,
+            cutoffPercentage,
+            isPassed,
+            timeTakenSeconds: time_taken_seconds,
+            categoryBreakdown,
+            strengths,
+            gaps,
+            proctorPhotoUrl: proctor_photo_url || null
+          });
+          if (emailRes.success) {
+            console.log(`[Assessment Email] ✅ Scorecard email dispatched to ${studentEmail} (${emailRes.messageId})`);
+          } else {
+            console.warn(`[Assessment Email] ⚠️ Could not send scorecard email to ${studentEmail}:`, emailRes.error);
+          }
+        } catch (e: any) {
+          console.error('[Assessment Email Error]', e.message);
         }
-      }).catch(e => {
-        console.error('[Assessment Email Error]', e.message);
-      });
-    }
-
-    res.json({
-      success: true,
-      result: {
-        assessment_id: insertRes.rows[0].id,
-        student_name: targetName,
-        register_number: targetRegNo,
-        total_questions: totalQuestions,
-        correct_count: correctCount,
-        score_percentage: scorePercentage,
-        is_passed: isPassed,
-        cutoff_percentage: cutoffPercentage,
-        track_type,
-        track_title: trackTitle,
-        category_breakdown: categoryBreakdown,
-        strengths,
-        gaps,
-        answers_summary: answersSummary,
-        proctor_photo_url: insertRes.rows[0].proctor_photo_url
       }
-    });
+    };
+
+    await runPostResponseWork(
+      'AptitudeScorecardEmail',
+      () => res.json({
+        success: true,
+        result: {
+          assessment_id: insertRes.rows[0].id,
+          student_name: targetName,
+          register_number: targetRegNo,
+          total_questions: totalQuestions,
+          correct_count: correctCount,
+          score_percentage: scorePercentage,
+          is_passed: isPassed,
+          cutoff_percentage: cutoffPercentage,
+          track_type,
+          track_title: trackTitle,
+          category_breakdown: categoryBreakdown,
+          strengths,
+          gaps,
+          answers_summary: answersSummary,
+          proctor_photo_url: insertRes.rows[0].proctor_photo_url
+        }
+      }),
+      dispatchAptitudeEmail
+    );
   }));
 
   // Helper to ensure answers_summary is fully populated with all questions for a track
@@ -15559,27 +15647,38 @@ async function startServer() {
       });
 
       if (studentEmail) {
-        sendCodingAssessmentResultEmail({
-          to: studentEmail,
-          studentName,
-          registerNumber,
-          assessmentTitle: assignment.assessment_title,
-          companyName: assignment.company_name,
-          finalScore: Number(assignment.final_score) || 0,
-          passingScore: Number(assignment.passing_score) || 60,
-          isPassed,
-          timeTakenMinutes: assignment.duration_minutes || 60,
-          questionsAttempted,
-          skillsAssessed: Array.from(new Set(allSkills))
-        }).then(emailRes => {
-          if (emailRes.success) {
-            console.log(`[Coding Scorecard Email] ✅ Dispatched to ${studentEmail} (${emailRes.messageId})`);
-          } else {
-            console.warn(`[Coding Scorecard Email] ⚠️ Could not dispatch to ${studentEmail}:`, emailRes.error);
+        await runPostResponseWork(
+          'CodingScorecardEmail',
+          () => res.json({
+            message: 'Assessment completed and skill intelligence profile updated successfully',
+            result: finishRes.rows[0]
+          }),
+          async () => {
+            try {
+              const emailRes = await sendCodingAssessmentResultEmail({
+                to: studentEmail,
+                studentName,
+                registerNumber,
+                assessmentTitle: assignment.assessment_title,
+                companyName: assignment.company_name,
+                finalScore: Number(assignment.final_score) || 0,
+                passingScore: Number(assignment.passing_score) || 60,
+                isPassed,
+                timeTakenMinutes: assignment.duration_minutes || 60,
+                questionsAttempted,
+                skillsAssessed: Array.from(new Set(allSkills))
+              });
+              if (emailRes.success) {
+                console.log(`[Coding Scorecard Email] ✅ Dispatched to ${studentEmail} (${emailRes.messageId})`);
+              } else {
+                console.warn(`[Coding Scorecard Email] ⚠️ Could not dispatch to ${studentEmail}:`, emailRes.error);
+              }
+            } catch (e: any) {
+              console.error('[Coding Scorecard Email Error]', e.message);
+            }
           }
-        }).catch(e => {
-          console.error('[Coding Scorecard Email Error]', e.message);
-        });
+        );
+        return;
       }
     } catch (emailErr: any) {
       console.warn('[Coding Scorecard Email Prep Error]:', emailErr.message);

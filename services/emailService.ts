@@ -15,6 +15,31 @@ import { pool } from '../db.js';
 
 const COLLEGE_LOGO_URL = 'https://raw.githubusercontent.com/Tharun4743/IT_taskmanager/main/public/logo.png';
 
+function escapeHtml(value?: string | null): string {
+  if (!value) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatDeadlineIST(deadline?: string | Date | null, fallback = 'No strict deadline specified'): string {
+  if (!deadline) return fallback;
+  const parsed = new Date(deadline);
+  if (isNaN(parsed.getTime())) return fallback;
+  return parsed.toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Kolkata'
+  });
+}
+
 export function getCanonicalPortalUrl(portalUrl?: string): string {
   const canonicalProductionUrl = 'https://it-taskmanager.vercel.app';
   let url = portalUrl || process.env.APP_URL || process.env.PUBLIC_PORTAL_URL || canonicalProductionUrl;
@@ -251,7 +276,8 @@ export async function getLiveEmailNodesStatus(): Promise<{
         headers: {
           'api-key': node.apiKey,
           'accept': 'application/json'
-        }
+        },
+        signal: AbortSignal.timeout(5000)
       });
 
       if (response.ok) {
@@ -361,9 +387,12 @@ export async function dispatchEmailThroughPool(
   customSenderName?: string
 ): Promise<{ success: boolean; messageId?: string; provider?: string; error?: string }> {
   const allNodes = getBrevoNodes();
-  // Filter only healthy, non-exhausted nodes
+  // Filter only healthy, non-exhausted nodes; if all temporarily exhausted, skip known AUTH_ERROR nodes first
   const availableNodes = allNodes.filter(n => isNodeAvailable(n.nodeId));
-  const nodesToTry = availableNodes.length > 0 ? availableNodes : allNodes;
+  const nonAuthErrorNodes = allNodes.filter(n => nodeHealthMap.get(n.nodeId)?.status !== 'AUTH_ERROR');
+  const nodesToTry = availableNodes.length > 0
+    ? availableNodes
+    : (nonAuthErrorNodes.length > 0 ? nonAuthErrorNodes : allNodes);
   let lastErrorMsg = '';
 
   if (nodesToTry.length > 0) {
@@ -390,10 +419,11 @@ export async function dispatchEmailThroughPool(
             to: [{ email: to, name: recipientName }],
             subject,
             htmlContent
-          })
+          }),
+          signal: AbortSignal.timeout(8000)
         });
 
-        const resData: any = await response.json();
+        const resData: any = await response.json().catch(() => ({}));
 
         if (response.ok) {
           markNodeHealthy(activeNode.nodeId);
@@ -427,10 +457,11 @@ export async function dispatchEmailThroughPool(
           to: [to],
           subject,
           html: htmlContent
-        })
+        }),
+        signal: AbortSignal.timeout(8000)
       });
 
-      const resData: any = await response.json();
+      const resData: any = await response.json().catch(() => ({}));
       if (response.ok) {
         markNodeHealthy('Resend');
         console.log(`[EmailService] ✅ Fallback email dispatched via Resend to ${to} (${resData.id})`);
@@ -488,11 +519,15 @@ export async function sendNewTaskPostedEmail(payload: NewTaskEmailPayload): Prom
   const { to, studentName, registerNumber, taskTitle, taskCategory, deadline, creatorName, submissionType, portalUrl } = payload;
   const portalLink = getCanonicalPortalUrl(portalUrl);
   const subject = `📢 New Academic Assignment: "${taskTitle}" — VSBEC IT`;
-  const currentDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
-  const formattedDeadline = deadline 
-    ? new Date(deadline).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })
-    : 'No strict deadline specified';
-  const refCode = `VSBEC/IT/TASK/${new Date().getFullYear()}/${Math.floor(1000 + Math.random() * 9000)}`;
+  const currentDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }).toUpperCase();
+  const formattedDeadline = formatDeadlineIST(deadline, 'No strict deadline specified');
+  const safeStudentName = escapeHtml(studentName || 'Student');
+  const safeRegisterNumber = escapeHtml(registerNumber || '');
+  const safeTaskTitle = escapeHtml(taskTitle);
+  const safeTaskCategory = escapeHtml(taskCategory || 'General Academic Task');
+  const safeSubmissionType = escapeHtml(submissionType || 'Individual Submission');
+  const safeCreatorName = escapeHtml(creatorName || 'Faculty / Coordinator');
+  const safeSubject = escapeHtml(subject);
 
   const htmlContent = `
 <!DOCTYPE html>
@@ -500,7 +535,7 @@ export async function sendNewTaskPostedEmail(payload: NewTaskEmailPayload): Prom
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${subject}</title>
+  <title>${safeSubject}</title>
 </head>
 <body style="margin: 0; padding: 24px 8px; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing: antialiased;">
   
@@ -547,7 +582,7 @@ export async function sendNewTaskPostedEmail(payload: NewTaskEmailPayload): Prom
         <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
           <tr>
             <td align="left" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-weight: 700; letter-spacing: 0.03em; color: #1e3a8a;">
-              TASK: ${taskTitle}
+              TASK: ${safeTaskTitle}
             </td>
             <td align="right" style="font-weight: 700; color: #b45309;">
               DATE: ${currentDate}
@@ -562,7 +597,7 @@ export async function sendNewTaskPostedEmail(payload: NewTaskEmailPayload): Prom
       <td style="padding: 28px 24px;">
         
         <p style="margin: 0 0 16px 0; font-size: 15px; color: #0f172a;">
-          Dear <b>${studentName}</b> ${registerNumber ? `(${registerNumber})` : ''},
+          Dear <b>${safeStudentName}</b> ${safeRegisterNumber ? `(${safeRegisterNumber})` : ''},
         </p>
 
         <p style="margin: 0 0 20px 0; font-size: 14px; color: #334155; line-height: 1.6;">
@@ -576,7 +611,7 @@ export async function sendNewTaskPostedEmail(payload: NewTaskEmailPayload): Prom
               Assignment Title
             </td>
             <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-weight: 700;">
-              ${taskTitle}
+              ${safeTaskTitle}
             </td>
           </tr>
           <tr>
@@ -584,7 +619,7 @@ export async function sendNewTaskPostedEmail(payload: NewTaskEmailPayload): Prom
               Category
             </td>
             <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #1e3a8a; font-weight: 700;">
-              ${taskCategory || 'General Academic Task'}
+              ${safeTaskCategory}
             </td>
           </tr>
           <tr>
@@ -600,7 +635,7 @@ export async function sendNewTaskPostedEmail(payload: NewTaskEmailPayload): Prom
               Mode of Submission
             </td>
             <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-weight: 600;">
-              ${submissionType || 'Individual Submission'}
+              ${safeSubmissionType}
             </td>
           </tr>
           <tr>
@@ -608,7 +643,7 @@ export async function sendNewTaskPostedEmail(payload: NewTaskEmailPayload): Prom
               Posted By
             </td>
             <td style="padding: 12px 16px; color: #0f172a; font-weight: 600;">
-              ${creatorName || 'Faculty / Coordinator'}
+              ${safeCreatorName}
             </td>
           </tr>
         </table>
@@ -643,11 +678,11 @@ export async function sendNewTaskPostedEmail(payload: NewTaskEmailPayload): Prom
 </html>
   `;
 
-  return await dispatchEmailThroughPool(to, studentName, subject, htmlContent, 'VSBEC IT Department');
+  return await dispatchEmailThroughPool(to, studentName || 'Student', subject, htmlContent, 'VSBEC IT Department');
 }
 
 /**
- * 📢 Broadcast New Task Announcement Email to all Students in Assigned Classes (Background non-blocking)
+ * 📢 Broadcast New Task Announcement Email to all Students in Assigned Classes
  */
 export async function notifyNewTaskCreatedEmail(task: {
   id: string | number;
@@ -656,47 +691,137 @@ export async function notifyNewTaskCreatedEmail(task: {
   deadline?: string | null;
   creator_name?: string;
   submission_type?: string;
-}, classIds: string[]) {
+  department_id?: string | null;
+}, classIds: string[]): Promise<{ totalTargeted: number; sentCount: number; failedCount: number }> {
   try {
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const validClassIds = Array.isArray(classIds)
+      ? Array.from(new Set(classIds.map(id => String(id || '').trim()).filter(id => uuidRe.test(id))))
+      : [];
+
     let studentRows: any[] = [];
-    if (classIds && classIds.length > 0) {
+    const baseApprovalFilter = `
+      role = 'STUDENT'
+      AND email IS NOT NULL
+      AND TRIM(email) != ''
+      AND email LIKE '%@%'
+      AND COALESCE(is_approved, true) = true
+      AND COALESCE(status, 'ACTIVE') = 'ACTIVE'
+      AND NOT EXISTS (
+        SELECT 1 FROM notification_preferences np
+        WHERE np.user_id = users.id AND np.email_enabled = false
+      )
+    `;
+
+    if (validClassIds.length > 0) {
       const res = await pool.query(
-        `SELECT full_name, register_number, email FROM users WHERE class_id = ANY($1::uuid[]) AND role = 'STUDENT' AND email IS NOT NULL AND email != ''`,
-        [classIds]
+        `SELECT full_name, register_number, email FROM users WHERE class_id = ANY($1::uuid[]) AND ${baseApprovalFilter}`,
+        [validClassIds]
+      );
+      studentRows = res.rows;
+    } else if (task.id && uuidRe.test(String(task.id).trim())) {
+      const tcRes = await pool.query('SELECT class_id FROM task_classes WHERE task_id = $1', [task.id]);
+      const dbClassIds = tcRes.rows.map((r: any) => String(r.class_id)).filter((id: string) => uuidRe.test(id));
+      if (dbClassIds.length > 0) {
+        const res = await pool.query(
+          `SELECT full_name, register_number, email FROM users WHERE class_id = ANY($1::uuid[]) AND ${baseApprovalFilter}`,
+          [dbClassIds]
+        );
+        studentRows = res.rows;
+      } else if (task.department_id && uuidRe.test(String(task.department_id).trim())) {
+        const res = await pool.query(
+          `SELECT full_name, register_number, email FROM users
+           WHERE (department_id = $1::uuid OR class_id IN (SELECT id FROM classes WHERE department_id = $1::uuid))
+             AND ${baseApprovalFilter}`,
+          [task.department_id]
+        );
+        studentRows = res.rows;
+      } else {
+        const res = await pool.query(
+          `SELECT full_name, register_number, email FROM users WHERE ${baseApprovalFilter}`
+        );
+        studentRows = res.rows;
+      }
+    } else if (task.department_id && uuidRe.test(String(task.department_id).trim())) {
+      const res = await pool.query(
+        `SELECT full_name, register_number, email FROM users
+         WHERE (department_id = $1::uuid OR class_id IN (SELECT id FROM classes WHERE department_id = $1::uuid))
+           AND ${baseApprovalFilter}`,
+        [task.department_id]
       );
       studentRows = res.rows;
     } else {
       const res = await pool.query(
-        `SELECT full_name, register_number, email FROM users WHERE role = 'STUDENT' AND email IS NOT NULL AND email != ''`
+        `SELECT full_name, register_number, email FROM users WHERE ${baseApprovalFilter}`
       );
       studentRows = res.rows;
     }
 
-    if (studentRows.length === 0) return;
-
-    console.log(`[EmailService] 📢 Broadcasting New Task email for "${task.title}" to ${studentRows.length} students...`);
-
-    const BATCH_SIZE = 8;
-    for (let i = 0; i < studentRows.length; i += BATCH_SIZE) {
-      const batch = studentRows.slice(i, i + BATCH_SIZE);
-      await Promise.allSettled(batch.map(student => 
-        sendNewTaskPostedEmail({
-          to: student.email,
-          studentName: student.full_name,
-          registerNumber: student.register_number,
-          taskTitle: task.title,
-          taskCategory: task.category,
-          deadline: task.deadline,
-          creatorName: task.creator_name,
-          submissionType: task.submission_type
-        })
-      ));
-      if (i + BATCH_SIZE < studentRows.length) {
-        await new Promise(r => setTimeout(r, 60));
+    // Deduplicate recipients by trimmed lowercase email
+    const seenEmails = new Set<string>();
+    const uniqueStudents: any[] = [];
+    for (const row of studentRows) {
+      const cleanEmail = String(row.email || '').trim();
+      const key = cleanEmail.toLowerCase();
+      if (cleanEmail && key.includes('@') && !seenEmails.has(key)) {
+        seenEmails.add(key);
+        uniqueStudents.push({ ...row, email: cleanEmail });
       }
     }
+
+    if (uniqueStudents.length === 0) {
+      console.log(`[EmailService] ℹ️ No eligible student emails found for new task "${task.title}".`);
+      return { totalTargeted: 0, sentCount: 0, failedCount: 0 };
+    }
+
+    console.log(`[EmailService] 📢 Broadcasting New Task email for "${task.title}" to ${uniqueStudents.length} students...`);
+
+    let sentCount = 0;
+    let failedCount = 0;
+    const sampleErrors: string[] = [];
+    const BATCH_SIZE = 12;
+
+    for (let i = 0; i < uniqueStudents.length; i += BATCH_SIZE) {
+      const batch = uniqueStudents.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map(student =>
+          sendNewTaskPostedEmail({
+            to: student.email,
+            studentName: student.full_name || 'Student',
+            registerNumber: student.register_number,
+            taskTitle: task.title,
+            taskCategory: task.category,
+            deadline: task.deadline,
+            creatorName: task.creator_name,
+            submissionType: task.submission_type
+          })
+        )
+      );
+
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value?.success) {
+          sentCount++;
+        } else {
+          failedCount++;
+          const errText = r.status === 'fulfilled' ? (r.value?.error || 'Unknown dispatch failure') : String(r.reason);
+          if (sampleErrors.length < 3) sampleErrors.push(errText);
+        }
+      }
+
+      if (i + BATCH_SIZE < uniqueStudents.length) {
+        await new Promise(r => setTimeout(r, 25));
+      }
+    }
+
+    if (failedCount > 0) {
+      console.warn(`[EmailService] ⚠️ New Task email broadcast for "${task.title}": ${sentCount}/${uniqueStudents.length} sent, ${failedCount} failed. Sample: ${sampleErrors.join(' | ')}`);
+    } else {
+      console.log(`[EmailService] ✅ Successfully dispatched ${sentCount}/${uniqueStudents.length} new task email(s) for "${task.title}".`);
+    }
+    return { totalTargeted: uniqueStudents.length, sentCount, failedCount };
   } catch (err: any) {
     console.error('[EmailService] Error broadcasting new task email:', err.message);
+    return { totalTargeted: 0, sentCount: 0, failedCount: 0 };
   }
 }
 
@@ -896,10 +1021,12 @@ export async function notifyTaskReopenedEmail(task: {
 
     console.log(`[EmailService] 🔄 Broadcasting Reopened Task email for "${task.title}" to ${studentRows.length} students...`);
 
-    const BATCH_SIZE = 8;
+    let sentCount = 0;
+    let failedCount = 0;
+    const BATCH_SIZE = 12;
     for (let i = 0; i < studentRows.length; i += BATCH_SIZE) {
       const batch = studentRows.slice(i, i + BATCH_SIZE);
-      await Promise.allSettled(batch.map(student => 
+      const results = await Promise.allSettled(batch.map(student => 
         sendTaskReopenedEmail({
           to: student.email,
           studentName: student.full_name,
@@ -911,11 +1038,15 @@ export async function notifyTaskReopenedEmail(task: {
           submissionType: task.submission_type
         })
       ));
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value?.success) sentCount++;
+        else failedCount++;
+      }
       if (i + BATCH_SIZE < studentRows.length) {
-        await new Promise(r => setTimeout(r, 60));
+        await new Promise(r => setTimeout(r, 25));
       }
     }
-    console.log(`[EmailService] ✅ Successfully dispatched reopened task emails for "${task.title}".`);
+    console.log(`[EmailService] ✅ Reopened task emails for "${task.title}": ${sentCount}/${studentRows.length} sent (${failedCount} failed).`);
   } catch (err: any) {
     console.error('[EmailService] Error broadcasting reopened task email:', err.message);
   }
@@ -1133,8 +1264,8 @@ export async function sendDeadlineAlertEmail(payload: DeadlineAlertEmailPayload)
   const { to, studentName, registerNumber, taskTitle, deadline, remainingText = '2 Hours Remaining', portalUrl } = payload;
   const portalLink = getCanonicalPortalUrl(portalUrl);
   const subject = `⏰ Urgent Reminder: ${remainingText} for "${taskTitle}" — VSBEC IT`;
-  const currentDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
-  const formattedDeadline = new Date(deadline).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
+  const currentDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }).toUpperCase();
+  const formattedDeadline = formatDeadlineIST(deadline, 'Approaching Soon');
   const refCode = `VSBEC/IT/URGENT/DEADLINE/${new Date().getFullYear()}/${Math.floor(1000 + Math.random() * 9000)}`;
 
   const htmlContent = `
@@ -1752,11 +1883,14 @@ export async function sendTaskPendingReminderEmail(
     customMessage = argCustomMessage;
     senderTitle = argSenderTitle;
   }
-  const formattedDeadline = new Date(deadline).toLocaleString('en-IN', {
-    dateStyle: 'full',
-    timeStyle: 'short',
-    timeZone: 'Asia/Kolkata'
-  });
+  const parsedReminderDeadline = deadline ? new Date(deadline) : null;
+  const formattedDeadline = parsedReminderDeadline && !isNaN(parsedReminderDeadline.getTime())
+    ? parsedReminderDeadline.toLocaleString('en-IN', {
+        dateStyle: 'full',
+        timeStyle: 'short',
+        timeZone: 'Asia/Kolkata'
+      })
+    : 'Approaching Soon';
 
   const subject = `⚠️ URGENT ACTION: Pending Submission for "${taskTitle}" — VSBEC IT Department`;
   const portalLink = getCanonicalPortalUrl(typeof toOrPayload === 'object' ? (toOrPayload as any).portalUrl : undefined);

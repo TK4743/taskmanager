@@ -96,8 +96,7 @@ export function CategoryDropdown({ value, onChange, categories: propCategories }
   const selectedOpt = activeCategories.find(o => o.value.toLowerCase() === (value || '').toLowerCase());
   const IconComp = selectedOpt ? selectedOpt.icon : Layers;
 
-  const handleAddCustom = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleAddCustom = () => {
     const trimmed = customInput.trim();
     if (!trimmed) return;
     onChange(trimmed);
@@ -160,7 +159,16 @@ export function CategoryDropdown({ value, onChange, categories: propCategories }
             {/* Custom Category Input Option */}
             <div className="border-t border-zinc-100 p-2 bg-zinc-50/70">
               {isAddingCustom ? (
-                <form onSubmit={handleAddCustom} className="flex items-center gap-1.5">
+                <div
+                  className="flex items-center gap-1.5"
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleAddCustom();
+                    }
+                  }}
+                >
                   <input
                     type="text"
                     placeholder="Enter category designation..."
@@ -170,7 +178,8 @@ export function CategoryDropdown({ value, onChange, categories: propCategories }
                     className="flex-1 px-2.5 py-1.5 text-xs font-medium bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-zinc-900"
                   />
                   <button
-                    type="submit"
+                    type="button"
+                    onClick={handleAddCustom}
                     className="px-2.5 py-1.5 bg-zinc-900 text-white rounded-lg text-xs font-bold hover:bg-zinc-800 transition-colors"
                   >
                     Add
@@ -182,7 +191,7 @@ export function CategoryDropdown({ value, onChange, categories: propCategories }
                   >
                     Cancel
                   </button>
-                </form>
+                </div>
               ) : (
                 <button
                   type="button"
