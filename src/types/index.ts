@@ -79,6 +79,7 @@ export interface Task {
   created_at: string;
   submission_status?: string;
   submission_count?: number;
+  target_student_count?: number;
   poster_url?: string | null;
   poster_cloudinary_public_id?: string | null;
 }

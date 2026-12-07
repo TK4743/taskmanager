@@ -9,6 +9,8 @@ const { Pool } = pg;
 pg.types.setTypeParser(20, (val: string) => parseInt(val, 10));
 // Keep Postgres DATE (type ID 1082) as exact 'YYYY-MM-DD' string to prevent local timezone distortion (e.g. IST +5:30 shifting dates backwards)
 pg.types.setTypeParser(1082, (val: string) => val);
+// Parse Postgres TIMESTAMP WITHOUT TIME ZONE (type ID 1114) consistently as UTC so local IST and Vercel UTC runtimes never diverge by +05:30
+pg.types.setTypeParser(1114, (val: string) => (val ? new Date(val.replace(' ', 'T') + 'Z') : null));
 
 const rawDatabaseUrl = process.env.DATABASE_URL;
 if (!rawDatabaseUrl) {

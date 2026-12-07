@@ -704,6 +704,19 @@ try {
     tasksViewSrc.includes('deadline: deadlineIso') && tasksViewSrc.includes('validateNewTask') && tasksViewSrc.includes('posterPreview &&'),
     'TasksView converts deadline to ISO UTC, validates required fields, and renders poster in Live Preview'
   );
+  assert(
+    tasksViewSrc.includes('getSubmissionScopeLabel') &&
+    tasksViewSrc.includes('target_student_count') &&
+    !tasksViewSrc.includes("'submitted (All Sections)'") &&
+    !tasksViewSrc.includes("'0 students submitted'"),
+    'TasksView computes section-accurate submission scope labels and denominator targets instead of hardcoding All Sections'
+  );
+
+  const typesSrc = fs.readFileSync(path.resolve('src/types/index.ts'), 'utf8');
+  assert(
+    /target_student_count\?:\s*number/.test(typesSrc),
+    'Task TypeScript interface includes optional target_student_count metric'
+  );
 
   const catDropdownSrc = fs.readFileSync(path.resolve('src/components/common/CategoryDropdown.tsx'), 'utf8');
   assert(!/<form[\s>]/.test(catDropdownSrc), 'CategoryDropdown does not nest <form> inside TasksView <form>');
@@ -720,13 +733,32 @@ try {
     /department_id:\s*t\.department_id/.test(postTasksSlice),
     'POST /api/tasks dispatches new task emails/Telegram/push via serverless-safe runPostResponseWork'
   );
+  assert(
+    /async function getTaskSubmissionMetrics/.test(serverSrc) &&
+    /async function resolveAdvisorClassId/.test(serverSrc) &&
+    /countsMap/.test(serverSrc) &&
+    /targetsMap/.test(serverSrc) &&
+    /submission_count/.test(postTasksSlice) &&
+    /target_student_count/.test(postTasksSlice) &&
+    /department_name:\s*departmentName/.test(postTasksSlice) &&
+    /deadlineIsoForDb/.test(postTasksSlice) &&
+    /ON CONFLICT DO NOTHING/.test(postTasksSlice),
+    'server.ts computes scoped submission counts, advisor fallback, department_name, and UTC deadlines cleanly'
+  );
+
+  const dbSrc = fs.readFileSync(path.resolve('db.ts'), 'utf8');
+  assert(
+    dbSrc.includes('setTypeParser(1114,') && dbSrc.includes("replace(' ', 'T') + 'Z'"),
+    'db.ts parses Postgres TIMESTAMP WITHOUT TIME ZONE (OID 1114) consistently as UTC'
+  );
 
   const emailSvcSrc = fs.readFileSync(path.resolve('services/emailService.ts'), 'utf8');
   assert(
     /timeZone:\s*'Asia\/Kolkata'/.test(emailSvcSrc.slice(emailSvcSrc.indexOf('export async function sendNewTaskPostedEmail'), emailSvcSrc.indexOf('export async function notifyNewTaskCreatedEmail'))) &&
+    /function parseDeadlineValue/.test(emailSvcSrc) &&
     /AbortSignal\.timeout/.test(emailSvcSrc) &&
     /department_id\?:\s*string \| null/.test(emailSvcSrc),
-    'emailService formats task deadlines in Asia/Kolkata IST, enforces fetch timeouts, and scopes department tasks'
+    'emailService normalizes IST deadlines, formats in Asia/Kolkata, enforces fetch timeouts, and scopes department tasks'
   );
 } catch (err) {
   console.error('  [ERROR] Group 8 failed:', err);

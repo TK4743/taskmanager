@@ -176,6 +176,50 @@ export function TasksView({
     return Array.from(set);
   }, [savedFieldLabelOptions]);
 
+  const getSubmissionScopeLabel = (
+    taskClassIds: (string | number)[] | undefined | null,
+    taskDepartmentId?: string | number | null,
+    taskDepartmentName?: string | null
+  ) => {
+    if (isAdvisor || isCoordinator) {
+      const ownClassName = classes.find(c => String(c.id) === String(user?.class_id))?.name;
+      return ownClassName || 'Class';
+    }
+    const assignedIds = Array.isArray(taskClassIds)
+      ? Array.from(new Set(taskClassIds.map(id => String(id)).filter(Boolean)))
+      : [];
+    if (assignedIds.length === 0) {
+      return taskDepartmentName ? `All ${taskDepartmentName} Sections` : 'All Sections';
+    }
+
+    const assignedNames = assignedIds
+      .map(id => classes.find(c => String(c.id) === id)?.name)
+      .filter((name): name is string => Boolean(name));
+
+    const deptIdForScope = taskDepartmentId || (!isAdmin ? user?.department_id : null);
+    const eligibleClasses = deptIdForScope
+      ? classes.filter(c => String(c.department_id) === String(deptIdForScope))
+      : classes;
+
+    const coversAllEligible =
+      eligibleClasses.length > 1 &&
+      eligibleClasses.every(c => assignedIds.includes(String(c.id)));
+
+    if (coversAllEligible) {
+      return taskDepartmentName ? `All ${taskDepartmentName} Sections` : 'All Sections';
+    }
+    if (assignedNames.length === 1) {
+      return assignedNames[0];
+    }
+    if (assignedNames.length === 2) {
+      return `${assignedNames[0]}, ${assignedNames[1]}`;
+    }
+    if (assignedIds.length === 1) {
+      return 'Selected Section';
+    }
+    return `${assignedIds.length} Sections`;
+  };
+
   const getCategoryBadgeStyle = (category?: string) => {
     const cat = (category || '').toLowerCase();
     if (cat.includes('competition') || cat.includes('hackathon')) return 'bg-rose-50 text-rose-600 border-rose-100';
@@ -1363,14 +1407,18 @@ export function TasksView({
                                       "px-2 py-0.5 rounded-full border border-transparent whitespace-nowrap",
                                       task.department_name ? "bg-blue-50 text-blue-600 border-blue-100" : "bg-orange-50 text-orange-600 border-orange-100"
                                     )}>
-                                      {task.department_name ? 'Class Task' : 'Global Task'}
+                                      {task.department_name ? `All ${task.department_name} Sections` : 'Global Task'}
                                     </span>
                                   )}
                                   {(!isStudent || isCoordinator) && (
                                     <>
                                       <span className="hidden md:inline">•</span>
                                       <span className="bg-zinc-100 text-zinc-700 px-2.5 py-0.5 rounded-full flex items-center gap-1.5 whitespace-nowrap border border-zinc-200 font-semibold text-xs">
-                                        <Users size={12} className="text-zinc-500" /> {task.submission_count || 0} {isHOD || isAdmin ? 'submitted (All Sections)' : 'submitted (Class)'}
+                                        <Users size={12} className="text-zinc-500" />
+                                        {typeof task.target_student_count === 'number' && task.target_student_count > 0
+                                          ? `${task.submission_count || 0} / ${task.target_student_count}`
+                                          : (task.submission_count || 0)}{' '}
+                                        submitted ({getSubmissionScopeLabel(task.class_ids, task.department_id, task.department_name)})
                                       </span>
                                     </>
                                   )}
@@ -1913,17 +1961,25 @@ export function TasksView({
                               <span className="bg-purple-50 text-purple-600 border border-purple-100 px-2.5 py-0.5 rounded-full text-xs font-semibold">
                                 {newTask.class_ids.map(id => classes.find(c => String(c.id) === String(id))?.name || id).join(', ')}
                               </span>
-                            ) : (
-                              <span className={cn(
-                                "px-2 py-0.5 rounded-full border border-transparent whitespace-nowrap",
-                                (newTask.department_id || !isAdmin) ? "bg-blue-50 text-blue-600 border-blue-100" : "bg-orange-50 text-orange-600 border-orange-100"
-                              )}>
-                                {(newTask.department_id || !isAdmin) ? 'Class Task' : 'Global Task'}
-                              </span>
-                            )}
+                            ) : (() => {
+                              const previewDeptId = newTask.department_id || (!isAdmin ? user?.department_id : null);
+                              const previewDeptName = departments.find(d => String(d.id) === String(previewDeptId))?.name;
+                              return (
+                                <span className={cn(
+                                  "px-2 py-0.5 rounded-full border border-transparent whitespace-nowrap",
+                                  (newTask.department_id || !isAdmin) ? "bg-blue-50 text-blue-600 border-blue-100" : "bg-orange-50 text-orange-600 border-orange-100"
+                                )}>
+                                  {previewDeptName ? `All ${previewDeptName} Sections` : (previewDeptId ? 'Department Task' : 'Global Task')}
+                                </span>
+                              );
+                            })()}
                             <span className="hidden md:inline">•</span>
                             <span className="bg-zinc-100 text-zinc-600 px-2.5 py-0.5 rounded-full flex items-center gap-1.5 whitespace-nowrap border border-zinc-200">
-                              <Users size={12} /> 0 students submitted
+                              <Users size={12} /> 0 submitted ({getSubmissionScopeLabel(
+                                (isAdvisor || isCoordinator) && user?.class_id ? [user.class_id] : newTask.class_ids,
+                                newTask.department_id || (!isAdmin ? user?.department_id : null),
+                                departments.find(d => String(d.id) === String(newTask.department_id || user?.department_id))?.name || null
+                              )})
                             </span>
                           </div>
                         </div>

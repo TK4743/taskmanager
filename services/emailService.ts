@@ -25,10 +25,20 @@ function escapeHtml(value?: string | null): string {
     .replace(/'/g, '&#39;');
 }
 
+function parseDeadlineValue(deadline?: string | Date | null): Date | null {
+  if (!deadline) return null;
+  if (deadline instanceof Date) return isNaN(deadline.getTime()) ? null : deadline;
+  const str = String(deadline).trim();
+  if (!str) return null;
+  const parsed = /(Z|[+-]\d{2}(?::?\d{2})?)$/i.test(str)
+    ? new Date(str)
+    : new Date(`${str.replace(' ', 'T')}+05:30`);
+  return isNaN(parsed.getTime()) ? null : parsed;
+}
+
 function formatDeadlineIST(deadline?: string | Date | null, fallback = 'No strict deadline specified'): string {
-  if (!deadline) return fallback;
-  const parsed = new Date(deadline);
-  if (isNaN(parsed.getTime())) return fallback;
+  const parsed = parseDeadlineValue(deadline);
+  if (!parsed) return fallback;
   return parsed.toLocaleString('en-GB', {
     day: '2-digit',
     month: 'short',
@@ -509,7 +519,7 @@ export interface NewTaskEmailPayload {
   registerNumber?: string;
   taskTitle: string;
   taskCategory?: string;
-  deadline?: string | null;
+  deadline?: string | Date | null;
   creatorName?: string;
   submissionType?: string;
   portalUrl?: string;
@@ -688,7 +698,7 @@ export async function notifyNewTaskCreatedEmail(task: {
   id: string | number;
   title: string;
   category?: string;
-  deadline?: string | null;
+  deadline?: string | Date | null;
   creator_name?: string;
   submission_type?: string;
   department_id?: string | null;
@@ -706,6 +716,7 @@ export async function notifyNewTaskCreatedEmail(task: {
       AND TRIM(email) != ''
       AND email LIKE '%@%'
       AND COALESCE(is_approved, true) = true
+      AND COALESCE(is_active, true) = true
       AND COALESCE(status, 'ACTIVE') = 'ACTIVE'
       AND NOT EXISTS (
         SELECT 1 FROM notification_preferences np
@@ -779,7 +790,7 @@ export async function notifyNewTaskCreatedEmail(task: {
     let sentCount = 0;
     let failedCount = 0;
     const sampleErrors: string[] = [];
-    const BATCH_SIZE = 12;
+    const BATCH_SIZE = 20;
 
     for (let i = 0; i < uniqueStudents.length; i += BATCH_SIZE) {
       const batch = uniqueStudents.slice(i, i + BATCH_SIZE);
@@ -852,8 +863,9 @@ export async function sendTaskReopenedEmail(payload: TaskReopenedEmailPayload): 
     year: 'numeric'
   });
 
-  const formattedDeadline = deadline
-    ? new Date(deadline).toLocaleString('en-IN', {
+  const parsedDeadline = parseDeadlineValue(deadline);
+  const formattedDeadline = parsedDeadline
+    ? parsedDeadline.toLocaleString('en-IN', {
         day: 'numeric',
         month: 'short',
         year: 'numeric',

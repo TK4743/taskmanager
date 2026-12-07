@@ -443,14 +443,13 @@ if (process.env.CLOUDINARY_CLOUD_NAME) {
  */
 export function parseTaskDeadline(deadline: string | Date | null | undefined): Date | null {
   if (!deadline) return null;
-  if (deadline instanceof Date) return deadline;
+  if (deadline instanceof Date) return isNaN(deadline.getTime()) ? null : deadline;
   const str = String(deadline).trim();
   if (!str) return null;
-  if (str.endsWith('Z') || str.includes('+')) {
-    return new Date(str);
-  }
-  const formatted = str.replace(' ', 'T');
-  return new Date(`${formatted}+05:30`);
+  const parsed = /(Z|[+-]\d{2}(?::?\d{2})?)$/i.test(str)
+    ? new Date(str)
+    : new Date(`${str.replace(' ', 'T')}+05:30`);
+  return isNaN(parsed.getTime()) ? null : parsed;
 }
 
 const cloudinaryStorage = new CloudinaryStorage({
@@ -3147,8 +3146,140 @@ async function startServer() {
     }
   });
 
+  async function resolveAdvisorClassId(dbUser: any): Promise<string | null> {
+    if (!dbUser) return null;
+    if (dbUser.class_id) return String(dbUser.class_id);
+    if (dbUser.role === 'CLASS_ADVISOR' && dbUser.id) {
+      const clsRes = await pool.query('SELECT id FROM classes WHERE advisor_id = $1 LIMIT 1', [dbUser.id]);
+      if (clsRes.rows.length > 0) return String(clsRes.rows[0].id);
+    }
+    return null;
+  }
+
+  async function getTaskSubmissionMetrics(taskIds: string[], dbUser: any): Promise<{
+    countsMap: Record<string, number>;
+    targetsMap: Record<string, number>;
+  }> {
+    const countsMap: Record<string, number> = {};
+    const targetsMap: Record<string, number> = {};
+    if (taskIds.length === 0 || !dbUser || isIndustryUser(dbUser)) return { countsMap, targetsMap };
+
+    const isClassScoped = dbUser.role === 'CLASS_ADVISOR' || (dbUser.role === 'STUDENT' && dbUser.is_coordinator);
+    const isDeptScoped = !isClassScoped && (dbUser.role === 'HOD' || dbUser.role === 'FACULTY' || dbUser.role === 'STAFF');
+
+    if (dbUser.role === 'STUDENT' && !dbUser.is_coordinator) {
+      return { countsMap, targetsMap };
+    }
+
+    const effectiveClassId = isClassScoped ? await resolveAdvisorClassId(dbUser) : null;
+    if (isClassScoped && !effectiveClassId) {
+      return { countsMap, targetsMap };
+    }
+    if (isDeptScoped && !dbUser.department_id) {
+      return { countsMap, targetsMap };
+    }
+
+    const viewerFilterSql = isClassScoped
+      ? 'AND u.class_id = $2'
+      : isDeptScoped
+      ? 'AND COALESCE(u.department_id, c.department_id) = $2'
+      : '';
+    const queryParams = isClassScoped
+      ? [taskIds, effectiveClassId]
+      : isDeptScoped
+      ? [taskIds, dbUser.department_id]
+      : [taskIds];
+
+    const taskScopeMatchSql = `
+      (
+        (EXISTS (SELECT 1 FROM task_classes tc WHERE tc.task_id = t.id)
+          AND EXISTS (SELECT 1 FROM task_classes tc WHERE tc.task_id = t.id AND tc.class_id = u.class_id))
+        OR
+        (NOT EXISTS (SELECT 1 FROM task_classes tc WHERE tc.task_id = t.id)
+          AND (t.department_id IS NULL OR COALESCE(u.department_id, c.department_id) = t.department_id))
+      )
+    `;
+
+    const activeStudentSql = `
+      u.role = 'STUDENT'
+      AND COALESCE(u.is_approved, true) = true
+      AND COALESCE(u.is_active, true) = true
+      AND COALESCE(u.status, 'ACTIVE') = 'ACTIVE'
+    `;
+
+    const [countsRes, targetsRes] = await Promise.all([
+      pool.query(`
+        WITH active_team_members AS (
+          SELECT tm.team_id, tm.student_id
+          FROM team_members tm
+          JOIN teams t_tm ON t_tm.id = tm.team_id
+          WHERE t_tm.task_id = ANY($1::uuid[]) AND tm.status = 'ACCEPTED'
+          UNION
+          SELECT tm2.id as team_id, tm2.leader_id as student_id
+          FROM teams tm2
+          WHERE tm2.task_id = ANY($1::uuid[])
+        ),
+        all_active_submissions AS (
+          SELECT ts.task_id, ts.user_id
+          FROM task_submissions ts
+          JOIN tasks t ON t.id = ts.task_id
+          JOIN users u ON ts.user_id = u.id
+          LEFT JOIN classes c ON u.class_id = c.id
+          WHERE ts.task_id = ANY($1::uuid[])
+            AND ${activeStudentSql}
+            AND ts.status IN ('SUBMITTED', 'VERIFIED')
+            AND ${taskScopeMatchSql}
+            ${viewerFilterSql}
+          UNION
+          SELECT tm.task_id, atm.student_id as user_id
+          FROM teams tm
+          JOIN tasks t ON t.id = tm.task_id
+          JOIN active_team_members atm ON atm.team_id = tm.id
+          JOIN users u ON atm.student_id = u.id
+          LEFT JOIN classes c ON u.class_id = c.id
+          WHERE tm.task_id = ANY($1::uuid[])
+            AND ${activeStudentSql}
+            AND tm.status != 'REJECTED'
+            AND (
+              tm.status IN ('SUBMITTED', 'APPROVED', 'VERIFIED')
+              OR EXISTS (
+                SELECT 1 FROM team_submissions ts2
+                WHERE ts2.team_id = tm.id AND ts2.status IN ('PENDING', 'APPROVED', 'VERIFIED')
+              )
+            )
+            AND ${taskScopeMatchSql}
+            ${viewerFilterSql}
+        )
+        SELECT task_id, COUNT(DISTINCT user_id)::int as count
+        FROM all_active_submissions
+        GROUP BY task_id
+      `, queryParams),
+      pool.query(`
+        SELECT t.id as task_id, COUNT(DISTINCT u.id)::int as target_count
+        FROM tasks t
+        JOIN users u ON ${activeStudentSql}
+        LEFT JOIN classes c ON u.class_id = c.id
+        WHERE t.id = ANY($1::uuid[])
+          AND ${taskScopeMatchSql}
+          ${viewerFilterSql}
+        GROUP BY t.id
+      `, queryParams)
+    ]);
+
+    countsRes.rows.forEach((r: any) => {
+      countsMap[r.task_id] = parseInt(r.count, 10) || 0;
+    });
+    targetsRes.rows.forEach((r: any) => {
+      targetsMap[r.task_id] = parseInt(r.target_count, 10) || 0;
+    });
+
+    return { countsMap, targetsMap };
+  }
+
   // Shared Task Data Query for /api/tasks and /api/refresh
   async function getTasksDataForUser(dbUser: any) {
+    if (!dbUser || isIndustryUser(dbUser)) return [];
+
     let tasksRes;
     if (dbUser.role === 'SUPREME_ADMIN') {
       tasksRes = await pool.query(`
@@ -3163,6 +3294,7 @@ async function startServer() {
         ORDER BY t.created_at DESC
       `);
     } else if (dbUser.role === 'STUDENT' || dbUser.role === 'CLASS_ADVISOR') {
+      const effectiveClassId = await resolveAdvisorClassId(dbUser);
       tasksRes = await pool.query(`
         SELECT t.*, u.full_name as creator_name, d.name as department_name,
                COALESCE(tc.class_ids, '{}') as class_ids
@@ -3177,7 +3309,7 @@ async function startServer() {
            OR (t.department_id = $2 AND NOT EXISTS (SELECT 1 FROM task_classes WHERE task_id = t.id))
            OR EXISTS (SELECT 1 FROM task_classes WHERE task_id = t.id AND class_id = $3)
         ORDER BY t.created_at DESC
-      `, [dbUser.id, dbUser.department_id, dbUser.class_id]);
+      `, [dbUser.id, dbUser.department_id, effectiveClassId]);
     } else {
       // HOD — single query, no pre-fetch of class IDs needed
       tasksRes = await pool.query(`
@@ -3204,95 +3336,7 @@ async function startServer() {
     const tasks = tasksRes.rows;
     const taskIds = tasks.map((t: any) => t.id);
 
-    let countsMap: Record<string, number> = {};
-    if (taskIds.length > 0 && dbUser.role !== 'STUDENT') {
-      const countCte = `
-        WITH all_active_submissions AS (
-          SELECT ts.task_id, ts.user_id, u.class_id, u.department_id
-          FROM task_submissions ts
-          JOIN users u ON ts.user_id = u.id
-          WHERE ts.task_id = ANY($1::uuid[]) 
-            AND ts.status IN ('SUBMITTED', 'VERIFIED')
-          UNION
-          SELECT t.task_id, tm.student_id as user_id, u.class_id, u.department_id
-          FROM teams t
-          JOIN team_members tm ON tm.team_id = t.id AND tm.status = 'ACCEPTED'
-          JOIN users u ON tm.student_id = u.id
-          WHERE t.task_id = ANY($1::uuid[])
-            AND (
-              t.status IN ('SUBMITTED', 'APPROVED', 'VERIFIED')
-              OR EXISTS (
-                SELECT 1 FROM team_submissions ts2
-                WHERE ts2.team_id = t.id AND ts2.status IN ('PENDING', 'APPROVED', 'VERIFIED')
-              )
-            )
-        )
-      `;
-      let countsRes;
-      if (dbUser.role === 'CLASS_ADVISOR') {
-        countsRes = await pool.query(`
-          ${countCte}
-          SELECT task_id, count(DISTINCT user_id) as count
-          FROM all_active_submissions
-          WHERE class_id = $2
-          GROUP BY task_id
-        `, [taskIds, dbUser.class_id]);
-        countsRes.rows.forEach((c: any) => {
-          countsMap[c.task_id] = parseInt(c.count);
-        });
-      } else if (dbUser.role === 'HOD' || dbUser.role === 'FACULTY' || dbUser.role === 'STAFF') {
-        countsRes = await pool.query(`
-          ${countCte}
-          SELECT task_id, count(DISTINCT user_id) as count
-          FROM all_active_submissions
-          WHERE department_id = $2
-          GROUP BY task_id
-        `, [taskIds, dbUser.department_id]);
-        countsRes.rows.forEach((c: any) => {
-          countsMap[c.task_id] = parseInt(c.count);
-        });
-      } else {
-        countsRes = await pool.query(`
-          ${countCte}
-          SELECT task_id, count(DISTINCT user_id) as count
-          FROM all_active_submissions
-          GROUP BY task_id
-        `, [taskIds]);
-        countsRes.rows.forEach((c: any) => {
-          countsMap[c.task_id] = parseInt(c.count);
-        });
-      }
-    } else if (taskIds.length > 0 && dbUser.role === 'STUDENT' && dbUser.is_coordinator) {
-      const countsRes = await pool.query(`
-        WITH all_active_submissions AS (
-          SELECT ts.task_id, ts.user_id, u.class_id, u.department_id
-          FROM task_submissions ts
-          JOIN users u ON ts.user_id = u.id
-          WHERE ts.task_id = ANY($1::uuid[]) 
-            AND ts.status IN ('SUBMITTED', 'VERIFIED')
-          UNION
-          SELECT t.task_id, tm.student_id as user_id, u.class_id, u.department_id
-          FROM teams t
-          JOIN team_members tm ON tm.team_id = t.id AND tm.status = 'ACCEPTED'
-          JOIN users u ON tm.student_id = u.id
-          WHERE t.task_id = ANY($1::uuid[])
-            AND (
-              t.status IN ('SUBMITTED', 'APPROVED', 'VERIFIED')
-              OR EXISTS (
-                SELECT 1 FROM team_submissions ts2
-                WHERE ts2.team_id = t.id AND ts2.status IN ('PENDING', 'APPROVED', 'VERIFIED')
-              )
-            )
-        )
-        SELECT task_id, count(DISTINCT user_id) as count
-        FROM all_active_submissions
-        WHERE class_id = $2
-        GROUP BY task_id
-      `, [taskIds, dbUser.class_id]);
-      countsRes.rows.forEach((c: any) => {
-        countsMap[c.task_id] = parseInt(c.count);
-      });
-    }
+    const { countsMap, targetsMap } = await getTaskSubmissionMetrics(taskIds, dbUser);
 
     return tasks.map((t: any) => ({
       id: t.id,
@@ -3314,7 +3358,8 @@ async function startServer() {
       created_at: t.created_at,
       poster_url: t.poster_url || null,
       poster_cloudinary_public_id: t.poster_cloudinary_public_id || null,
-      submission_count: countsMap[t.id] || 0
+      submission_count: countsMap[t.id] || 0,
+      target_student_count: targetsMap[t.id] || 0
     }));
   }
 
@@ -3396,10 +3441,9 @@ async function startServer() {
       return res.status(403).json({ error: 'Forbidden' });
     }
 
-    const countsRes = await pool.query(`
-      SELECT count(*) as count FROM task_submissions WHERE task_id = $1 AND status IN ('SUBMITTED', 'VERIFIED')
-    `, [taskId]);
-    const submission_count = parseInt(countsRes.rows[0].count);
+    const { countsMap, targetsMap } = await getTaskSubmissionMetrics([taskId], req.user);
+    const submission_count = countsMap[t.id] || 0;
+    const target_student_count = targetsMap[t.id] || 0;
 
     res.json({
       id: t.id,
@@ -3421,7 +3465,8 @@ async function startServer() {
       created_at: t.created_at,
       poster_url: t.poster_url || null,
       poster_cloudinary_public_id: t.poster_cloudinary_public_id || null,
-      submission_count
+      submission_count,
+      target_student_count
     });
   });
 
@@ -3447,19 +3492,21 @@ async function startServer() {
     if (!dbUser) return res.status(401).json({ error: 'User not found' });
 
     let deptId = department_id || null;
-    let clsIds = class_ids || [];
+    let clsIds: string[] = Array.isArray(class_ids)
+      ? Array.from(new Set(class_ids.map((cid: any) => String(cid || '').trim()).filter(Boolean)))
+      : [];
 
     if (dbUser.role === 'CLASS_ADVISOR' || (dbUser.role === 'STUDENT' && dbUser.is_coordinator)) {
       deptId = dbUser.department_id;
-      clsIds = [dbUser.class_id];
+      clsIds = dbUser.class_id ? [String(dbUser.class_id)] : [];
     } else if (dbUser.role === 'FACULTY' || dbUser.role === 'STAFF') {
       deptId = dbUser.department_id;
       if (clsIds.length === 0 && dbUser.class_id) {
-        clsIds = [dbUser.class_id];
+        clsIds = [String(dbUser.class_id)];
       }
     } else if (dbUser.role === 'HOD') {
       deptId = dbUser.department_id;
-      if (!class_ids || class_ids.length === 0) {
+      if (clsIds.length === 0) {
         return res.status(400).json({ error: 'HOD must select at least one target class before posting the task.' });
       }
     }
@@ -3478,11 +3525,12 @@ async function startServer() {
       }
     }
 
-    // Validate deadline before hitting the DB
-    const parsedDeadline = deadline ? new Date(deadline) : null;
-    if (parsedDeadline && isNaN(parsedDeadline.getTime())) {
+    // Normalize deadline in UTC so Postgres TIMESTAMP stores identical instant on both local IST and Vercel UTC hosts
+    const parsedDeadline = deadline ? parseTaskDeadline(deadline) : null;
+    if (deadline && (!parsedDeadline || isNaN(parsedDeadline.getTime()))) {
       return res.status(400).json({ error: 'Invalid deadline date format.' });
     }
+    const deadlineIsoForDb = parsedDeadline ? parsedDeadline.toISOString() : null;
 
     const cleanSubmissionType = (submission_type === 'TEAM') ? 'TEAM' : 'INDIVIDUAL';
     const cleanMinTeam = parseInt(min_team_size, 10) || 2;
@@ -3499,15 +3547,20 @@ async function startServer() {
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'OPEN', $10, $11, $12, $13, $14)
         RETURNING *
       `, [
-        title, description, category, external_link, parsedDeadline,
+        title, description, category, external_link, deadlineIsoForDb,
         screenshot_instruction, custom_field_label, dbUser.id, deptId,
         poster_url || null, poster_cloudinary_public_id || null,
         cleanSubmissionType, cleanMinTeam, cleanMaxTeam
       ]);
       const t = taskInsertRes.rows[0];
+      let departmentName: string | null = null;
+      if (t.department_id) {
+        const deptNameRes = await client.query('SELECT name FROM departments WHERE id = $1 LIMIT 1', [t.department_id]);
+        departmentName = deptNameRes.rows[0]?.name || null;
+      }
 
       for (const cid of clsIds) {
-        await client.query('INSERT INTO task_classes (task_id, class_id) VALUES ($1, $2)', [t.id, cid]);
+        await client.query('INSERT INTO task_classes (task_id, class_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [t.id, cid]);
       }
 
       let effectiveClassIds = [...clsIds].map((cid: any) => String(cid));
@@ -3521,7 +3574,11 @@ async function startServer() {
           `INSERT INTO notifications (user_id, message, type, title, status, is_read, sent_at, created_at)
            SELECT id, $1, 'NEW_TASK', 'New Task Assigned', 'SENT', FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
            FROM users
-           WHERE class_id = ANY($2::uuid[]) AND role = 'STUDENT'`,
+           WHERE class_id = ANY($2::uuid[])
+             AND role = 'STUDENT'
+             AND COALESCE(is_approved, true) = true
+             AND COALESCE(is_active, true) = true
+             AND COALESCE(status, 'ACTIVE') = 'ACTIVE'`,
           [`New task posted by ${dbUser.full_name || 'Faculty'}: "${t.title}"`, effectiveClassIds]
         );
 
@@ -3549,7 +3606,11 @@ async function startServer() {
           `INSERT INTO notifications (user_id, message, type, title, status, is_read, sent_at, created_at)
            SELECT id, $1, 'NEW_TASK', 'New Task Assigned', 'SENT', FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
            FROM users
-           WHERE role IN ('STUDENT', 'CLASS_ADVISOR') AND id != $2`,
+           WHERE role IN ('STUDENT', 'CLASS_ADVISOR')
+             AND id != $2
+             AND COALESCE(is_approved, true) = true
+             AND COALESCE(is_active, true) = true
+             AND COALESCE(status, 'ACTIVE') = 'ACTIVE'`,
           [`New global task posted by ${dbUser.full_name || 'Admin'}: "${t.title}"`, dbUser.id]
         );
       }
@@ -3557,6 +3618,10 @@ async function startServer() {
       await client.query('COMMIT');
       invalidateApiCache('tasks_');
       invalidateApiCache('notifs_');
+      invalidateApiCache('stats_');
+
+      const { targetsMap: createdTargets } = await getTaskSubmissionMetrics([t.id], dbUser).catch(() => ({ targetsMap: {} as Record<string, number> }));
+      const createdTargetCount = createdTargets[t.id] || 0;
 
       broadcastTaskEvent({
         type: 'TASK_CREATED',
@@ -3567,6 +3632,7 @@ async function startServer() {
           deadline: t.deadline,
           status: t.status,
           department_id: t.department_id,
+          department_name: departmentName,
           class_ids: clsIds,
           creator_name: dbUser.full_name
         }
@@ -3588,6 +3654,7 @@ async function startServer() {
           custom_field_label: t.custom_field_label,
           creator_name: dbUser.full_name,
           department_id: t.department_id,
+          department_name: departmentName,
           class_ids: clsIds,
           status: t.status,
           submission_type: t.submission_type || 'INDIVIDUAL',
@@ -3596,6 +3663,8 @@ async function startServer() {
           created_at: t.created_at,
           poster_url: t.poster_url || null,
           poster_cloudinary_public_id: t.poster_cloudinary_public_id || null,
+          submission_count: 0,
+          target_student_count: createdTargetCount,
         }),
         async () => {
           await Promise.allSettled([
@@ -3659,6 +3728,7 @@ async function startServer() {
     await pool.query('UPDATE tasks SET status = $1, updated_at = NOW() WHERE id = $2', [status, req.params.id]);
 
     invalidateApiCache('tasks_');
+    invalidateApiCache('stats_');
 
     if (status === 'OPEN' && previousStatus !== 'OPEN') {
       // Re-fetch the task deadline after UPDATE so notifications always show the current value
@@ -3713,8 +3783,8 @@ async function startServer() {
       return res.status(400).json({ error: 'New deadline date and time is required to reopen the task.' });
     }
 
-    const newDeadline = new Date(deadline);
-    if (isNaN(newDeadline.getTime()) || newDeadline <= new Date()) {
+    const newDeadline = parseTaskDeadline(deadline);
+    if (!newDeadline || isNaN(newDeadline.getTime()) || newDeadline <= new Date()) {
       return res.status(400).json({ error: 'Deadline must be a valid future date and time.' });
     }
 
@@ -3755,6 +3825,7 @@ async function startServer() {
     // Invalidate API cache so subsequent requests get fresh data
     invalidateApiCache('tasks_');
     invalidateApiCache('submissions_');
+    invalidateApiCache('stats_');
 
     broadcastTaskEvent({
       type: 'TASK_REOPENED',
@@ -3890,6 +3961,9 @@ async function startServer() {
         FROM users u
         JOIN classes c ON c.id = u.class_id
         WHERE u.role = 'STUDENT'
+          AND COALESCE(u.is_approved, true) = true
+          AND COALESCE(u.is_active, true) = true
+          AND COALESCE(u.status, 'ACTIVE') = 'ACTIVE'
           AND u.class_id = ANY($1::uuid[])
           AND NOT (
             EXISTS (
@@ -4046,6 +4120,7 @@ async function startServer() {
     await pool.query('DELETE FROM task_submissions WHERE task_id = $1', [req.params.id]);
     await pool.query('DELETE FROM tasks WHERE id = $1', [req.params.id]);
     invalidateApiCache('tasks_');
+    invalidateApiCache('stats_');
     res.json({ success: true });
   });
 
@@ -4727,6 +4802,7 @@ async function startServer() {
       invalidateApiCache('team_subs_');
       invalidateApiCache('tasks_');
       invalidateApiCache('submissions_');
+      invalidateApiCache('stats_');
       res.json({ success: true, submission: subInsert.rows[0] });
     } catch (err: any) {
       await client.query('ROLLBACK');
@@ -4944,7 +5020,7 @@ async function startServer() {
       invalidateApiCache('tasks_');
       invalidateApiCache('submissions_');
       invalidateApiCache('team_subs_');
-      invalidateApiCache('stats_coord_');
+      invalidateApiCache('stats_');
       invalidateApiCache('leaderboard_');
       invalidateApiCache('notifs_');
 
@@ -5995,6 +6071,7 @@ async function startServer() {
     await pool.query('DELETE FROM task_submissions WHERE id = $1', [subId]);
     invalidateApiCache('tasks_');
     invalidateApiCache('submissions_');
+    invalidateApiCache('stats_');
     res.json({ success: true });
   });
 
@@ -6048,7 +6125,7 @@ async function startServer() {
     // Invalidate API caches immediately
     invalidateApiCache('tasks_');
     invalidateApiCache('submissions_');
-    invalidateApiCache('stats_coord_');
+    invalidateApiCache('stats_');
     invalidateApiCache('leaderboard_');
     invalidateApiCache('notifs_');
 
@@ -6210,7 +6287,7 @@ async function startServer() {
     // Invalidate API caches immediately so all callers receive the updated status
     invalidateApiCache('tasks_');
     invalidateApiCache('submissions_');
-    invalidateApiCache('stats_coord_');
+    invalidateApiCache('stats_');
     invalidateApiCache('leaderboard_');
     invalidateApiCache('notifs_');
 
@@ -12055,7 +12132,7 @@ async function startServer() {
       target_year,
       target_class_id === 'ALL' ? null : target_class_id,
       custom_instructions || null,
-      deadline ? new Date(deadline) : null,
+      deadline ? (parseTaskDeadline(deadline)?.toISOString() ?? null) : null,
       req.user.id
     ]);
 
@@ -12086,7 +12163,8 @@ async function startServer() {
       const stdTargetRes = await pool.query(targetStudentQuery, targetParams);
       const stdTargetIds = stdTargetRes.rows.map((r: any) => r.id);
       if (stdTargetIds.length > 0) {
-        await createInAppNotification(stdTargetIds, `📝 Skill Assessment Assigned: "${trackTitle}"${deadline ? ' — Deadline: ' + new Date(deadline).toLocaleString('en-IN') : ''}`, 'ASSESSMENT_ASSIGNED', 'Skill Assessment');
+        const formattedDl = deadline ? (parseTaskDeadline(deadline) || new Date(deadline)).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '';
+        await createInAppNotification(stdTargetIds, `📝 Skill Assessment Assigned: "${trackTitle}"${formattedDl ? ' — Deadline: ' + formattedDl : ''}`, 'ASSESSMENT_ASSIGNED', 'Skill Assessment');
       }
 
       // Also notify class advisors
@@ -12114,7 +12192,7 @@ async function startServer() {
       const groupText = `📢 <b>OFFICIAL ASSESSMENT ANNOUNCEMENT</b>\n\n` +
         `Track: <b>${trackTitle}</b>\n` +
         `Target Cohort: <b>${yearLabel}</b>\n` +
-        (deadline ? `Deadline: <b>${new Date(deadline).toLocaleString('en-IN')}</b>\n` : '') +
+        (deadline ? `Deadline: <b>${(parseTaskDeadline(deadline) || new Date(deadline)).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</b>\n` : '') +
         (custom_instructions ? `Instructions: <i>${custom_instructions}</i>\n` : '') +
         `\nCandidate invitations have been dispatched to verified college emails. Please log in to complete the proctored assessment.`;
       const targetChatId = (await getGroupChatId()) || process.env.TELEGRAM_ADMIN_CHAT_ID;
