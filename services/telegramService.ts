@@ -82,6 +82,17 @@ export function getAdminChatId(): string {
   return (process.env.TELEGRAM_ADMIN_CHAT_ID || '').trim().replace(/^["']|["']$/g, '');
 }
 
+function parseDeadlineValue(deadline?: string | Date | null): Date | null {
+  if (!deadline) return null;
+  if (deadline instanceof Date) return isNaN(deadline.getTime()) ? null : deadline;
+  const str = String(deadline).trim();
+  if (!str) return null;
+  const parsed = /(Z|[+-]\d{2}(?::?\d{2})?)$/i.test(str)
+    ? new Date(str)
+    : new Date(`${str.replace(' ', 'T')}+05:30`);
+  return isNaN(parsed.getTime()) ? null : parsed;
+}
+
 export function getPortalUrl(): string {
   let url = process.env.FRONTEND_URL || process.env.APP_URL || 'https://it-taskmanager.vercel.app';
   // Ensure valid HTTPS protocol and fallback if onrender/localhost
@@ -2329,8 +2340,9 @@ export async function notifyNewTaskCreated(task: {
   creator_name?: string;
 }, classIds?: string[]): Promise<void> {
   const portalUrl = getPortalUrl();
-  const deadlineStr = task.deadline
-    ? new Date(task.deadline).toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+  const parsedDeadline = parseDeadlineValue(task.deadline);
+  const deadlineStr = parsedDeadline
+    ? parsedDeadline.toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
     : 'No deadline set';
 
   // 1. Sanitize and resolve class IDs & names
@@ -2453,8 +2465,9 @@ export async function notifyTaskReopened(task: {
   reopened_by?: string;
 }, classIds?: string[]): Promise<void> {
   const portalUrl = getPortalUrl();
-  const deadlineStr = task.deadline
-    ? new Date(task.deadline).toLocaleString('en-IN', {
+  const parsedDeadline = parseDeadlineValue(task.deadline);
+  const deadlineStr = parsedDeadline
+    ? parsedDeadline.toLocaleString('en-IN', {
         month: 'short',
         day: 'numeric',
         year: 'numeric',
@@ -3202,15 +3215,69 @@ export async function sendGroupDeadlineAlert(targetChatId?: string): Promise<{ s
         string_agg(DISTINCT c.name, ', ') as class_names,
         COUNT(DISTINCT tc.class_id) as class_count,
         (
-          SELECT COUNT(DISTINCT ts.id) 
-          FROM task_submissions ts 
-          WHERE ts.task_id = t.id AND ts.status IN ('SUBMITTED', 'VERIFIED')
+          SELECT COUNT(DISTINCT sub_uid)
+          FROM (
+            SELECT ts.user_id AS sub_uid
+            FROM task_submissions ts
+            JOIN users su ON su.id = ts.user_id
+            LEFT JOIN classes sc ON sc.id = su.class_id
+            WHERE ts.task_id = t.id
+              AND su.role = 'STUDENT'
+              AND COALESCE(su.is_approved, true) = true
+              AND COALESCE(su.is_active, true) = true
+              AND COALESCE(su.status, 'ACTIVE') = 'ACTIVE'
+              AND ts.status IN ('SUBMITTED', 'VERIFIED')
+              AND (
+                (EXISTS (SELECT 1 FROM task_classes tc2 WHERE tc2.task_id = t.id)
+                  AND EXISTS (SELECT 1 FROM task_classes tc2 WHERE tc2.task_id = t.id AND tc2.class_id = su.class_id))
+                OR (NOT EXISTS (SELECT 1 FROM task_classes tc2 WHERE tc2.task_id = t.id)
+                  AND (t.department_id IS NULL OR COALESCE(su.department_id, sc.department_id) = t.department_id))
+              )
+            UNION
+            SELECT atm.student_id AS sub_uid
+            FROM teams tm
+            JOIN (
+              SELECT tm_m.team_id, tm_m.student_id
+              FROM team_members tm_m
+              WHERE tm_m.status = 'ACCEPTED'
+              UNION
+              SELECT tm_l.id AS team_id, tm_l.leader_id AS student_id
+              FROM teams tm_l
+            ) atm ON atm.team_id = tm.id
+            JOIN users su ON su.id = atm.student_id
+            LEFT JOIN classes sc ON sc.id = su.class_id
+            WHERE tm.task_id = t.id
+              AND su.role = 'STUDENT'
+              AND COALESCE(su.is_approved, true) = true
+              AND COALESCE(su.is_active, true) = true
+              AND COALESCE(su.status, 'ACTIVE') = 'ACTIVE'
+              AND tm.status != 'REJECTED'
+              AND (
+                tm.status IN ('SUBMITTED', 'APPROVED', 'VERIFIED')
+                OR EXISTS (SELECT 1 FROM team_submissions ts2 WHERE ts2.team_id = tm.id AND ts2.status IN ('PENDING', 'APPROVED', 'VERIFIED'))
+              )
+              AND (
+                (EXISTS (SELECT 1 FROM task_classes tc2 WHERE tc2.task_id = t.id)
+                  AND EXISTS (SELECT 1 FROM task_classes tc2 WHERE tc2.task_id = t.id AND tc2.class_id = su.class_id))
+                OR (NOT EXISTS (SELECT 1 FROM task_classes tc2 WHERE tc2.task_id = t.id)
+                  AND (t.department_id IS NULL OR COALESCE(su.department_id, sc.department_id) = t.department_id))
+              )
+          ) s
         ) as submitted_count,
         (
           SELECT COUNT(DISTINCT usr.id)
           FROM users usr
-          JOIN task_classes tcl ON tcl.class_id = usr.class_id
-          WHERE tcl.task_id = t.id AND usr.role = 'STUDENT'
+          LEFT JOIN classes uc ON uc.id = usr.class_id
+          WHERE usr.role = 'STUDENT'
+            AND COALESCE(usr.is_approved, true) = true
+            AND COALESCE(usr.is_active, true) = true
+            AND COALESCE(usr.status, 'ACTIVE') = 'ACTIVE'
+            AND (
+              (EXISTS (SELECT 1 FROM task_classes tc2 WHERE tc2.task_id = t.id)
+                AND EXISTS (SELECT 1 FROM task_classes tc2 WHERE tc2.task_id = t.id AND tc2.class_id = usr.class_id))
+              OR (NOT EXISTS (SELECT 1 FROM task_classes tc2 WHERE tc2.task_id = t.id)
+                AND (t.department_id IS NULL OR COALESCE(usr.department_id, uc.department_id) = t.department_id))
+            )
         ) as total_targeted
       FROM tasks t
       JOIN users u ON t.created_by = u.id
@@ -3220,7 +3287,7 @@ export async function sendGroupDeadlineAlert(targetChatId?: string): Promise<{ s
         AND t.deadline IS NOT NULL
         AND t.deadline > CURRENT_TIMESTAMP
         AND t.deadline <= CURRENT_TIMESTAMP + INTERVAL '24 hours'
-      GROUP BY t.id, t.title, t.category, t.deadline, u.full_name
+      GROUP BY t.id, t.title, t.category, t.deadline, t.department_id, u.full_name
       ORDER BY t.deadline ASC
     `);
 
@@ -3233,13 +3300,14 @@ export async function sendGroupDeadlineAlert(targetChatId?: string): Promise<{ s
     html += `<blockquote>⚠️ <i>The following assignment(s) are closing within the next <b>24 hours</b>. Please complete and submit before the deadline!</i></blockquote>\n\n`;
 
     tasks.forEach((t, i) => {
-      const deadlineStr = new Date(t.deadline).toLocaleString('en-IN', {
+      const parsedDl = parseDeadlineValue(t.deadline);
+      const deadlineStr = parsedDl ? parsedDl.toLocaleString('en-IN', {
         month: 'short',
         day: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
         timeZone: 'Asia/Kolkata'
-      });
+      }) : 'No deadline';
       const pending = Math.max(0, Number(t.total_targeted) - Number(t.submitted_count));
       const isLast = i === tasks.length - 1;
 
@@ -3296,12 +3364,39 @@ export async function triggerPendingTaskReminders(): Promise<{
         t.category as task_category,
         t.deadline
       FROM users u
-      JOIN task_classes tc ON tc.class_id = u.class_id
-      JOIN tasks t ON t.id = tc.task_id
+      LEFT JOIN classes c ON c.id = u.class_id
+      JOIN tasks t ON (
+        (EXISTS (SELECT 1 FROM task_classes tc WHERE tc.task_id = t.id)
+          AND EXISTS (SELECT 1 FROM task_classes tc WHERE tc.task_id = t.id AND tc.class_id = u.class_id))
+        OR (NOT EXISTS (SELECT 1 FROM task_classes tc WHERE tc.task_id = t.id)
+          AND (t.department_id IS NULL OR COALESCE(u.department_id, c.department_id) = t.department_id))
+      )
       LEFT JOIN task_submissions ts ON ts.task_id = t.id AND ts.user_id = u.id
       WHERE u.role = 'STUDENT'
+        AND COALESCE(u.is_approved, true) = true
+        AND COALESCE(u.is_active, true) = true
+        AND COALESCE(u.status, 'ACTIVE') = 'ACTIVE'
         AND t.status = 'OPEN'
         AND (ts.id IS NULL OR ts.status = 'REJECTED')
+        AND NOT EXISTS (
+          SELECT 1 FROM teams tm_team
+          WHERE tm_team.task_id = t.id
+            AND tm_team.status != 'REJECTED'
+            AND (
+              tm_team.leader_id = u.id
+              OR EXISTS (
+                SELECT 1 FROM team_members tm
+                WHERE tm.team_id = tm_team.id AND tm.student_id = u.id AND tm.status = 'ACCEPTED'
+              )
+            )
+            AND (
+              tm_team.status IN ('SUBMITTED', 'APPROVED', 'VERIFIED')
+              OR EXISTS (
+                SELECT 1 FROM team_submissions ts2
+                WHERE ts2.team_id = tm_team.id AND ts2.status IN ('PENDING', 'APPROVED', 'VERIFIED')
+              )
+            )
+        )
         AND (t.deadline IS NULL OR t.deadline >= CURRENT_TIMESTAMP)
       ORDER BY u.id, t.deadline ASC NULLS LAST
     `;
@@ -3365,8 +3460,9 @@ export async function triggerPendingTaskReminders(): Promise<{
       html += `⏳ <b>Pending Assignments:</b> <b>${info.tasks.length}</b> awaiting submission</blockquote>\n\n`;
 
       info.tasks.slice(0, 5).forEach((t, i) => {
-        const dStr = t.deadline
-          ? new Date(t.deadline).toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+        const parsedDl = parseDeadlineValue(t.deadline);
+        const dStr = parsedDl
+          ? parsedDl.toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
           : 'No deadline';
         const isLast = i === Math.min(info.tasks.length, 5) - 1;
         html += ` ${isLast ? '└' : '├'} 📌 <b>${escapeHtml(t.title)}</b>\n`;

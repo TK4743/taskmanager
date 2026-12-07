@@ -756,9 +756,18 @@ try {
   assert(
     /timeZone:\s*'Asia\/Kolkata'/.test(emailSvcSrc.slice(emailSvcSrc.indexOf('export async function sendNewTaskPostedEmail'), emailSvcSrc.indexOf('export async function notifyNewTaskCreatedEmail'))) &&
     /function parseDeadlineValue/.test(emailSvcSrc) &&
+    /parseDeadlineValue\(deadline\)/.test(emailSvcSrc.slice(emailSvcSrc.indexOf('export async function sendTaskPendingReminderEmail'), emailSvcSrc.indexOf('export async function triggerManualTaskPendingReminders'))) &&
     /AbortSignal\.timeout/.test(emailSvcSrc) &&
     /department_id\?:\s*string \| null/.test(emailSvcSrc),
-    'emailService normalizes IST deadlines, formats in Asia/Kolkata, enforces fetch timeouts, and scopes department tasks'
+    'emailService normalizes IST deadlines across all templates, enforces fetch timeouts, and scopes department tasks'
+  );
+
+  const telegramSvcSrc = fs.readFileSync(path.resolve('services/telegramService.ts'), 'utf8');
+  assert(
+    /function parseDeadlineValue/.test(telegramSvcSrc) &&
+    /team_submissions/.test(telegramSvcSrc.slice(telegramSvcSrc.indexOf('export async function sendGroupDeadlineAlert'), telegramSvcSrc.indexOf('export async function triggerPendingTaskReminders'))) &&
+    /COALESCE\(u\.is_approved, true\) = true/.test(telegramSvcSrc.slice(telegramSvcSrc.indexOf('export async function triggerPendingTaskReminders'))),
+    'telegramService normalizes IST deadlines and scopes deadline alerts/reminders across individual + team tasks'
   );
 } catch (err) {
   console.error('  [ERROR] Group 8 failed:', err);

@@ -1895,8 +1895,8 @@ export async function sendTaskPendingReminderEmail(
     customMessage = argCustomMessage;
     senderTitle = argSenderTitle;
   }
-  const parsedReminderDeadline = deadline ? new Date(deadline) : null;
-  const formattedDeadline = parsedReminderDeadline && !isNaN(parsedReminderDeadline.getTime())
+  const parsedReminderDeadline = parseDeadlineValue(deadline);
+  const formattedDeadline = parsedReminderDeadline
     ? parsedReminderDeadline.toLocaleString('en-IN', {
         dateStyle: 'full',
         timeStyle: 'short',
@@ -2091,6 +2091,9 @@ export async function triggerManualTaskPendingReminders(
       FROM users u
       JOIN classes c ON c.id = u.class_id
       WHERE u.role = 'STUDENT'
+        AND COALESCE(u.is_approved, true) = true
+        AND COALESCE(u.is_active, true) = true
+        AND COALESCE(u.status, 'ACTIVE') = 'ACTIVE'
         AND u.class_id = ANY($1::uuid[])
         AND u.email IS NOT NULL 
         AND TRIM(u.email) != ''
