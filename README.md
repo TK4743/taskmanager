@@ -1,3 +1,5 @@
+<div align="center">
+
 # TaskManager (`IT Vault`) — Institutional Task Governance, Coding Sandbox & LeetCode/GitHub Sync
 
 [![React](https://img.shields.io/badge/Frontend-React_19_%2B_Vite_6-61DAFB?style=flat-square&logo=react)](https://react.dev/)
@@ -12,9 +14,12 @@
 
 **TaskManager (`vsbec-it-taskmanager` / IT Vault)** is a production-grade institutional academic workflow, industry recruitment, coding assessment, and developer telemetry portal engineered for the Department of Information Technology at V.S.B. Engineering College. Deployed at [taskmanagervsbec.vercel.app](https://taskmanagervsbec.vercel.app/) (serverless Express 4 wrapped via `api/index.ts` in Vercel `sin1`), it combines **React 19 + Vite 6 + Tailwind CSS v4**, **55 PostgreSQL tables** (`db.ts`), **245 Express endpoints**, a **Monaco Editor proctored coding sandbox** with **Judge0 CE failover**, live **LeetCode & GitHub telemetry sync**, **SSE real-time events**, and **Telegram Bot automation** ([`@IT_TaskManager_Alerts_bot`](https://t.me/IT_TaskManager_Alerts_bot) & [`t.me/it_taskmanager`](https://t.me/it_taskmanager)).
 
+
+</div>
+
 ---
 
-## Problem Statement & Context
+## 1. 📌 Problem Statement & Context
 
 Higher education engineering departments and campus industry recruiters struggle with fragmented workflows:
 
@@ -24,7 +29,7 @@ Higher education engineering departments and campus industry recruiters struggle
 
 ---
 
-## Existing Solutions & Critical Gaps
+## 2. 🔍 Existing Solutions & Critical Gaps
 
 | Existing Approach | Operational Mechanism | Critical Failure Points |
 | :--- | :--- | :--- |
@@ -34,7 +39,7 @@ Higher education engineering departments and campus industry recruiters struggle
 
 ---
 
-## Proposed Solution & Architectural Innovation
+## 3. 💡 Proposed Solution & Architectural Innovation
 
 TaskManager (`IT Vault`) unifies academic governance, proctored coding evaluation, and placement readiness in one modular platform:
 
@@ -45,7 +50,7 @@ TaskManager (`IT Vault`) unifies academic governance, proctored coding evaluatio
 
 ---
 
-## Technical Approach & System Architecture
+## 4. ⚙️ Technical Approach & System Architecture
 
 ```mermaid
 flowchart TD
@@ -78,7 +83,7 @@ flowchart TD
     Auth --> Cloud
 ```
 
-### Key Modules & Implementation Details:
+### 📐 High-Level Architectural Flowchart:
 
 - **`api/index.ts` & `vercel.json`**: Exports the Express app (`server.ts`) as a Vercel Serverless Function configured in `sin1` (`maxDuration: 60`, `memory: 1024`) with 3 scheduled cron triggers (`/api/cron/morning-sync`, `/api/cron/morning-summary`, `/api/cron/sync-coding-progress`).
 - **`db.ts` & `db/schema.sql`**: Manages 55 relational tables in `db.ts` (including `company_profiles`, `industry_postings`, `coding_assessments`, `coding_submissions`, `coding_proctoring_events`, `skill_gap_recommendations`, and `student_signup_otps`) with fast schema-existence checks and sync locks, alongside a 10-table base DDL in `db/schema.sql`.
@@ -86,7 +91,7 @@ flowchart TD
 
 ---
 
-## Quantifiable Impact & Measurable Benefits
+## 5. 📈 Quantifiable Impact & Measurable Benefits
 
 - **Unified Full-Stack Coverage**: Consolidates **245 API routes**, **55 PostgreSQL tables**, **13 backend service modules**, academic task tracking, and recruiter portals into a single deployable repository.
 - **Automated Daily Snapshots & Telemetry**: GitHub Actions (`.github/workflows/auto-backup.yml`) executes 4 scheduled runs per day alongside Vercel cron jobs to maintain continuous LeetCode/GitHub snapshots and database backups.
@@ -95,7 +100,7 @@ flowchart TD
 
 ---
 
-## Feasibility, Operational Viability & Scalability
+## 6. 🚀 Feasibility, Operational Viability & Scalability
 
 - **Hosting & Infrastructure**: Deployed natively on **Vercel Serverless** (`sin1` region, `api/index.ts` wrapper, `isVercel` guard skipping long-lived `setInterval` daemons) backed by **Supabase PostgreSQL** transaction poolers and Sentry error telemetry.
 - **Security & Validation**: Enforces `zod` schema validation, `bcryptjs` password hashing, signed JWT auth, parameterized `pg` queries, `helmet`/`cors` headers, and static/esbuild RBAC security verification via `npm test` (`tsx scripts/verify_runtime.ts` and `scripts/run_regression_suite.cjs`).
