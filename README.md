@@ -49,22 +49,22 @@ TaskManager (`IT Vault`) unifies academic governance, proctored coding evaluatio
 
 ```mermaid
 flowchart TD
-    subgraph Client ["React 19 + Vite 6 + Tailwind v4 SPA (`src/modules/`)"]
-        Academic["Academic Views (`dashboard`, `tasks`, `classes`, `submissions`)"]
-        Coding["Monaco Coding Tests & Skill Gap (`coding-tests`, `placement-readiness`)"]
-        Industry["Corporate HR Portal (`industry-postings`, `industry-reports`)"]
-        PublicPort["Public Student Portfolio (`/p/:regno`)"]
+    subgraph Client ["React 19 + Vite 6 + Tailwind v4 SPA (src/modules/)"]
+        Academic["Academic Views (dashboard, tasks, classes, submissions)"]
+        Coding["Monaco Coding Tests & Skill Gap (coding-tests, placement-readiness)"]
+        Industry["Corporate HR Portal (industry-postings, industry-reports)"]
+        PublicPort["Public Student Portfolio (/p/:regno)"]
     end
 
-    subgraph Gateway ["Vercel Serverless Express 4 (`api/index.ts` -> `server.ts`, `sin1`)"]
+    subgraph Gateway ["Vercel Serverless Express 4 (api/index.ts -> server.ts, sin1)"]
         Auth["JWT Auth + Brevo Signup OTP + RBAC Guards"]
-        SSE["SSE Event Stream (`/api/stream/events`) & Telegram Webhook"]
-        Sandbox["Coding Sandbox (`services/codingSandboxService.ts` -> Judge0 CE)"]
-        Telemetry["LeetCode / GitHub Sync & Crons (`/api/cron/*`)"]
+        SSE["SSE Event Stream (/api/stream/events) & Telegram Webhook"]
+        Sandbox["Coding Sandbox (services/codingSandboxService.ts -> Judge0 CE)"]
+        Telemetry["LeetCode / GitHub Sync & Crons (/api/cron/*)"]
     end
 
     subgraph Data ["PostgreSQL & External Services"]
-        PG[("PostgreSQL (`db.ts` — 53 Tables)")]
+        PG[("PostgreSQL (db.ts — 53 Tables)")]
         Cloud["Cloudinary CDN + Brevo Email + VAPID Push + Sentry"]
     end
 
