@@ -670,6 +670,7 @@ async function startServer() {
         'http://localhost:5173',
         'http://localhost:3000',
         'https://it-taskmanager.vercel.app',
+        'https://taskmanagervsbec.vercel.app',
         'https://vsbec.unaux.com',
         'http://it-taskmanager.mooo.com',
         'https://it-taskmanager.mooo.com'
@@ -694,8 +695,19 @@ async function startServer() {
         callback(null, false); // Fail silently instead of throwing error for unrecognized origins
       }
     },
-    credentials: true
+    credentials: true,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Cache-Bypass', 'X-LB-Node', 'Cache-Control'],
+    exposedHeaders: ['X-Served-By-Node'],
+    maxAge: 86400
   }));
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || process.env.VERCEL_URL || 'local').split(',')[0].trim();
+    const safeHost = rawHost.replace(/[^a-zA-Z0-9.-:]/g, '') || 'local';
+    res.setHeader('X-Served-By-Node', safeHost);
+    next();
+  });
 
   // ── Database-Backed Atomic Daily Lock Helper ─────────────────────────────────
   async function claimDailySlot(key: string, todayStr: string): Promise<boolean> {
@@ -969,6 +981,10 @@ async function startServer() {
   }
 
   const healthCheckHandler = async (req: Request, res: Response) => {
+    const nodeHost = String(req.headers['x-forwarded-host'] || req.headers.host || process.env.VERCEL_URL || 'local')
+      .split(',')[0]
+      .trim()
+      .replace(/[^a-zA-Z0-9.-:]/g, '') || 'local';
     try {
       await pool.query('SELECT 1');
       // Always evaluate scheduled automations on health pings to guarantee timely triggers
@@ -980,6 +996,7 @@ async function startServer() {
 
       res.status(200).json({
         status: 'ok',
+        node: nodeHost,
         database: 'connected',
         uptime: Math.floor(process.uptime()),
         pool: getPoolStatus(),
@@ -990,6 +1007,7 @@ async function startServer() {
       console.error('[Health Check Error]: Database connectivity failed:', err.message);
       res.status(503).json({
         status: 'error',
+        node: nodeHost,
         database: 'disconnected',
         pool: getPoolStatus(),
         error: err.message

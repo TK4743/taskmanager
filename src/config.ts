@@ -1,5 +1,11 @@
+import { DEFAULT_PRODUCTION_NODES, parseApiNodes } from './utils/apiLoadBalancer';
+
+export const PRODUCTION_NODES = DEFAULT_PRODUCTION_NODES;
+export const API_NODES = parseApiNodes(import.meta.env.VITE_API_NODES);
+
 export const ENV = Object.freeze({
     API_URL: import.meta.env.VITE_API_URL || "/api",
+    API_NODES,
     GOAT_CE_URL: import.meta.env.VITE_GOAT_CE_URL || "https://goatcode-editor.onrender.com",
     IS_PRODUCTION: true,
     AUTH_TOKEN_STORAGE_KEY: "vsbec_auth_token",

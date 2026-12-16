@@ -3,9 +3,11 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { registerServiceWorker } from './utils/pushNotificationClient';
+import { installApiLoadBalancer } from './utils/apiLoadBalancer';
 
-// Automatically register Service Worker for PWA installation & Web Push
+// Activate 2-node active-active API load balancer + failover across production Vercel deployments
 if (typeof window !== 'undefined') {
+  installApiLoadBalancer();
   registerServiceWorker();
 
   // Automatically reload to get latest Vercel deployment bundles if an old cached chunk 404s

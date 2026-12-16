@@ -1,6 +1,36 @@
 // VSBEC IT TaskManager - Service Worker (Web Push & Caching)
 
-const CACHE_NAME = 'vsbec-it-cache-v4.1.0-mobile-push';
+const CACHE_NAME = 'vsbec-it-cache-v4.2.0-dual-lb';
+const PRODUCTION_API_NODES = [
+  'https://it-taskmanager.vercel.app',
+  'https://taskmanagervsbec.vercel.app'
+];
+
+async function fetchApiWithFailover(apiPath, init = {}) {
+  const host = (self.location && self.location.hostname) ? self.location.hostname.toLowerCase() : '';
+  const isProdVercel = host.endsWith('.vercel.app');
+  if (!isProdVercel) {
+    return fetch(apiPath, init);
+  }
+  const currentOrigin = self.location.origin;
+  const ordered = [currentOrigin, ...PRODUCTION_API_NODES.filter((n) => n !== currentOrigin)];
+  let lastRes = null;
+  let lastErr = null;
+  for (let i = 0; i < ordered.length; i++) {
+    try {
+      const res = await fetch(`${ordered[i]}${apiPath}`, init);
+      if (i < ordered.length - 1 && (res.status === 429 || res.status >= 500)) {
+        lastRes = res;
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (lastRes) return lastRes;
+  throw lastErr || new Error('All push API nodes unreachable');
+}
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -118,7 +148,7 @@ self.addEventListener('pushsubscriptionchange', (event) => {
 
         // If old options are missing or expired, fetch current VAPID public key from backend
         if (!subOptions || !subOptions.applicationServerKey) {
-          const keyRes = await fetch('/api/push/public-key');
+          const keyRes = await fetchApiWithFailover('/api/push/public-key');
           if (keyRes.ok) {
             const data = await keyRes.json();
             if (data.publicKey) {
@@ -145,7 +175,7 @@ self.addEventListener('pushsubscriptionchange', (event) => {
         const newSubscription = await self.registration.pushManager.subscribe(subOptions);
         const oldEndpoint = event.oldSubscription ? event.oldSubscription.endpoint : null;
 
-        const renewRes = await fetch('/api/push/renew', {
+        const renewRes = await fetchApiWithFailover('/api/push/renew', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

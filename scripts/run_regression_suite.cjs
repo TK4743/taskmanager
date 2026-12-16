@@ -877,8 +877,199 @@ try {
   testsFailed++;
 }
 
-console.log('\n==============================================================');
-console.log(`TOTAL TESTS: ${testsPassed + testsFailed} | PASSED: ${testsPassed} | FAILED: ${testsFailed}`);
-console.log('==============================================================');
+// ── TEST GROUP 10: Dual-Node Load Balancer & High-Availability Failover Gates ──
+(async () => {
+  console.log('\n--- Test Group 10: Dual-Node Load Balancer & High-Availability Failover Gates ---');
+  try {
+    const esbuild = require('esbuild');
+    const lbBundle = esbuild.buildSync({
+      entryPoints: [path.resolve('src/utils/apiLoadBalancer.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      define: { 'import.meta.env': 'undefined' },
+      write: false,
+    });
+    const mod = { exports: {} };
+    const fn = new Function('exports', 'require', 'module', lbBundle.outputFiles[0].text);
+    fn(mod.exports, require, mod);
+    const lbMod = mod.exports;
 
-process.exit(testsFailed > 0 ? 1 : 0);
+    const parsedNodes = lbMod.parseApiNodes(' https://it-taskmanager.vercel.app/ , https://taskmanagervsbec.vercel.app , https://it-taskmanager.vercel.app ');
+    assert(
+      parsedNodes.length === 2 &&
+      parsedNodes[0] === 'https://it-taskmanager.vercel.app' &&
+      parsedNodes[1] === 'https://taskmanagervsbec.vercel.app',
+      'parseApiNodes normalizes trailing slashes and deduplicates production Vercel nodes'
+    );
+
+    assert(
+      lbMod.shouldEnableLoadBalancer('localhost', false) === false &&
+      lbMod.shouldEnableLoadBalancer('127.0.0.1', false) === false &&
+      lbMod.shouldEnableLoadBalancer('192.168.1.50', false) === false &&
+      lbMod.shouldEnableLoadBalancer('it-taskmanager.vercel.app', false) === true &&
+      lbMod.shouldEnableLoadBalancer('taskmanagervsbec.vercel.app', false) === true,
+      'shouldEnableLoadBalancer stays off on local dev hosts and activates on both Vercel domains'
+    );
+
+    let clock = 10000;
+    let node1Status = 200;
+    let node2Status = 200;
+    const hitUrls = [];
+    const mockFetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.url;
+      hitUrls.push(url);
+      if (url.startsWith('https://it-taskmanager.vercel.app')) {
+        return new Response(JSON.stringify({ node: 1 }), { status: node1Status });
+      }
+      if (url.startsWith('https://taskmanagervsbec.vercel.app')) {
+        return new Response(JSON.stringify({ node: 2 }), { status: node2Status });
+      }
+      return new Response('external-ok', { status: 200 });
+    };
+
+    const balancer = lbMod.createApiLoadBalancer({
+      nodes: parsedNodes,
+      fetchImpl: mockFetch,
+      now: () => clock,
+      cooldownMs: 30000,
+      stickyWriteMs: 30000,
+      timeoutMs: 5000,
+    });
+
+    await balancer.fetch('/api/tasks');
+    await balancer.fetch('/api/notices');
+    await balancer.fetch('/api/users');
+    await balancer.fetch('/api/submissions');
+    assert(
+      hitUrls[0] === 'https://it-taskmanager.vercel.app/api/tasks' &&
+      hitUrls[1] === 'https://taskmanagervsbec.vercel.app/api/notices' &&
+      hitUrls[2] === 'https://it-taskmanager.vercel.app/api/users' &&
+      hitUrls[3] === 'https://taskmanagervsbec.vercel.app/api/submissions',
+      'Active-active round-robin alternates API reads cleanly across Node 1 and Node 2'
+    );
+
+    hitUrls.length = 0;
+    node1Status = 503;
+    const failRes = await balancer.fetch('/api/bootstrap');
+    const afterCooldownHitCount = hitUrls.length;
+    await balancer.fetch('/api/leaderboard');
+    assert(
+      failRes.status === 200 &&
+      afterCooldownHitCount === 2 &&
+      hitUrls[0] === 'https://it-taskmanager.vercel.app/api/bootstrap' &&
+      hitUrls[1] === 'https://taskmanagervsbec.vercel.app/api/bootstrap' &&
+      hitUrls[2] === 'https://taskmanagervsbec.vercel.app/api/leaderboard' &&
+      balancer.getSnapshot().totalFailovers === 1,
+      'GET 503 triggers automatic failover to Node 2 and opens 30s circuit-breaker cooldown on Node 1'
+    );
+
+    clock += 31000;
+    node1Status = 200;
+    hitUrls.length = 0;
+    await balancer.fetch('/api/stats/student');
+    assert(
+      hitUrls[0] === 'https://it-taskmanager.vercel.app/api/stats/student',
+      'Circuit breaker recovers Node 1 automatically once cooldown window expires'
+    );
+
+    // Non-idempotent write must NOT double-post on 500 app error, but DOES fail over on 503 gateway failure
+    hitUrls.length = 0;
+    const balancer2 = lbMod.createApiLoadBalancer({
+      nodes: parsedNodes,
+      fetchImpl: async (input) => {
+        const url = typeof input === 'string' ? input : input.url;
+        hitUrls.push(url);
+        if (url.startsWith('https://it-taskmanager.vercel.app')) {
+          return new Response(JSON.stringify({ err: node1Status }), { status: node1Status });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 201 });
+      },
+      now: () => clock,
+    });
+
+    node1Status = 500;
+    const postAppErrRes = await balancer2.fetch('/api/tasks', { method: 'POST', body: '{}' });
+    assert(
+      postAppErrRes.status === 500 && hitUrls.length === 1,
+      'POST /api/tasks does not double-execute on Node 2 when Node 1 returns HTTP 500'
+    );
+
+    hitUrls.length = 0;
+    node1Status = 503;
+    // Consume Node 2 turn so next POST starts on Node 1
+    await balancer2.fetch('/api/health');
+    hitUrls.length = 0;
+    const postGwFailoverRes = await balancer2.fetch('/api/tasks', { method: 'POST', body: '{}' });
+    const stickySnap = balancer2.getSnapshot();
+    hitUrls.length = 0;
+    await balancer2.fetch('/api/tasks');
+    assert(
+      postGwFailoverRes.status === 201 &&
+      stickySnap.stickyNode === 'https://taskmanagervsbec.vercel.app' &&
+      hitUrls[0] === 'https://taskmanagervsbec.vercel.app/api/tasks',
+      'POST gateway 503 fails over cleanly and pins read-after-write sticky affinity for 30s cache consistency'
+    );
+
+    // External URL passthrough & caller AbortController guard
+    hitUrls.length = 0;
+    await balancer2.fetch('https://api.cloudinary.com/v1_1/demo/image/upload', { method: 'POST' });
+    const ac = new AbortController();
+    ac.abort();
+    let abortedCorrectly = false;
+    const hitCountBeforeAbort = hitUrls.length;
+    try {
+      await balancer2.fetch('/api/tasks', { signal: ac.signal });
+    } catch {
+      abortedCorrectly = true;
+    }
+    assert(
+      hitCountBeforeAbort === 1 &&
+      hitUrls[0] === 'https://api.cloudinary.com/v1_1/demo/image/upload' &&
+      abortedCorrectly === true &&
+      hitUrls.length === 1,
+      'External third-party URLs pass through unmodified and caller-aborted requests do not retry'
+    );
+
+    // Codebase wiring: main.tsx, sw.js, server.ts, android-twa
+    const mainTsxSrc = fs.readFileSync(path.resolve('src/main.tsx'), 'utf8');
+    const swJsSrc = fs.readFileSync(path.resolve('public/sw.js'), 'utf8');
+    const serverSrc = fs.readFileSync(path.resolve('server.ts'), 'utf8');
+    const twaManifest = JSON.parse(fs.readFileSync(path.resolve('android-twa/twa-manifest.json'), 'utf8'));
+    const stringsXml = fs.readFileSync(path.resolve('android-twa/app/src/main/res/values/strings.xml'), 'utf8');
+    const androidManifest = fs.readFileSync(path.resolve('android-twa/app/src/main/AndroidManifest.xml'), 'utf8');
+    const launcherJava = fs.readFileSync(path.resolve('android-twa/app/src/main/java/com/vsbec/itvault/LauncherActivity.java'), 'utf8');
+
+    assert(
+      /installApiLoadBalancer\(\)/.test(mainTsxSrc) &&
+      /fetchApiWithFailover/.test(swJsSrc) &&
+      /taskmanagervsbec\.vercel\.app/.test(swJsSrc) &&
+      /'https:\/\/taskmanagervsbec\.vercel\.app'/.test(serverSrc) &&
+      /X-Served-By-Node/.test(serverSrc) &&
+      /maxAge:\s*86400/.test(serverSrc),
+      'Frontend main.tsx, Service Worker sw.js, and server.ts CORS/node telemetry are wired for 2-node load balancing'
+    );
+
+    assert(
+      Array.isArray(twaManifest.additionalTrustedOrigins) &&
+      twaManifest.additionalTrustedOrigins.includes('taskmanagervsbec.vercel.app') &&
+      twaManifest.appVersionCode >= 2 &&
+      /additional_trusted_origins/.test(stringsXml) &&
+      /https:\/\/taskmanagervsbec\.vercel\.app/.test(stringsXml) &&
+      /ADDITIONAL_TRUSTED_ORIGINS/.test(androidManifest) &&
+      /android:host="taskmanagervsbec\.vercel\.app"/.test(androidManifest) &&
+      /PRODUCTION_NODES/.test(launcherJava) &&
+      /probeNodesInBackground/.test(launcherJava) &&
+      /selectHealthyNodeIndex/.test(launcherJava),
+      'Android TWA APK configures dual trusted origins (assetStatements + ADDITIONAL_TRUSTED_ORIGINS) and native launch load balancing'
+    );
+  } catch (err) {
+    console.error('  [ERROR] Group 10 failed:', err);
+    testsFailed++;
+  } finally {
+    console.log('\n==============================================================');
+    console.log(`TOTAL TESTS: ${testsPassed + testsFailed} | PASSED: ${testsPassed} | FAILED: ${testsFailed}`);
+    console.log('==============================================================');
+    process.exit(testsFailed > 0 ? 1 : 0);
+  }
+})();
