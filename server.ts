@@ -1583,7 +1583,7 @@ async function startServer() {
   // 3. Trigger Instant Group Summary Notification
   app.post('/api/telegram/send-group-summary', authenticate, authorize(['SUPREME_ADMIN', 'HOD', 'CLASS_ADVISOR']), asyncHandler(async (req: any, res: Response) => {
     const { targetChatId } = req.body;
-    const result = await sendGroupSummary(targetChatId, undefined, { force: true });
+    const result = await sendGroupSummary(targetChatId, undefined, { force: true, syncBeforeSend: false });
     res.json(result);
   }));
 
