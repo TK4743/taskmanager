@@ -39,6 +39,7 @@ export interface DashboardViewProps {
   myClass: Class | null;
   pendingIndustryList?: any[];
   myLeetcodeProgress?: any;
+  isLoading?: boolean;
   setView: (view: string) => void;
   onOpenTelegramModal?: () => void;
   addToast?: (msg: string, type?: ToastType) => void;
@@ -63,6 +64,7 @@ export function DashboardView({
   myClass,
   pendingIndustryList = [],
   myLeetcodeProgress,
+  isLoading = false,
   setView,
   onOpenTelegramModal = () => {},
   addToast = () => {},
@@ -462,7 +464,16 @@ export function DashboardView({
                   className="w-full flex-1 flex flex-col"
                 >
                   <PageLayout>
-                    {isAdmin ? (
+                    {isLoading && users.length === 0 && tasks.length === 0 && submissions.length === 0 ? (
+                      <div className="space-y-4 py-4">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                          {[0, 1, 2, 3].map(idx => (
+                            <div key={idx} className="h-24 rounded-2xl bg-zinc-200/70 dark:bg-zinc-800/60 animate-pulse" />
+                          ))}
+                        </div>
+                        <div className="h-48 rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/50 animate-pulse" />
+                      </div>
+                    ) : isAdmin ? (
                       <div className="flex flex-col gap-6">
                         {/* Supreme Admin System Automation & Backup Controls */}
                         <SystemAutomationControlsCard token={token} addToast={addToast} />

@@ -1177,11 +1177,26 @@ try {
       'Role-scoped menus & canonicalized RBAC prevent dead-ends across all 9 role variants and route aliases'
     );
 
+    const advSample = roleSamples.find((r) => r.name === 'ADVISOR').user;
+    const facSample = roleSamples.find((r) => r.name === 'FACULTY').user;
+    const stuSample = roleSamples.find((r) => r.name === 'STUDENT').user;
+    const advPlan = buildMobileNavigationPlan(advSample);
+    const advPrimaryIcons = advPlan.primaryItems.map((i) => i.iconKey);
+    const facPlanExact = buildMobileNavigationPlan(facSample);
+    const facultyAuditItem = facPlanExact.secondaryModules.find((i) => i.view === 'verifications');
+    const stuPlanExact = buildMobileNavigationPlan(stuSample);
+
     assert(
       getHeaderTitle('student-coding-assessments', false) === 'Coding Assessments' &&
       getHeaderTitle('industry-reports', true) === 'HR Reports' &&
+      getHeaderTitle('users', false, 'LEETCODE', roleSamples[1].user) === 'Students' &&
+      getHeaderTitle('users', false, 'LEETCODE', roleSamples[5].user) === 'User Management' &&
+      getHeaderTitle('verifications', false, 'LEETCODE', facSample) === 'Proof Audits' &&
+      facultyAuditItem?.iconKey === 'audit-proofs' &&
+      new Set(advPrimaryIcons).size === advPrimaryIcons.length &&
+      stuPlanExact.primaryItems.some((i) => i.view === 'submissions' && i.iconKey === 'submissions') &&
       matchesNavView({ view: 'leetcode-targets', aliases: ['coding-progress'] }, 'coding-progress') === true,
-      'navigationConfig resolves mobile header titles and route alias highlighting'
+      'navigationConfig resolves role header titles, distinct Advisor icons, Faculty Proof Audits & route alias highlighting'
     );
 
     // Confirm assessments remain strictly blocked on mobile devices
@@ -1364,6 +1379,28 @@ try {
       /\/privacy-policy/.test(serverSrc) &&
       /\/privacy-policy/.test(vercelJsonSrc),
       'Live Offline/Reconnect banner, client crash telemetry -> Sentry intake & crawler-ready /privacy-policy URL are wired'
+    );
+
+    const sidebarSrc = fs.readFileSync(path.resolve('src/components/layout/Sidebar.tsx'), 'utf8');
+    const usersViewSrc = fs.readFileSync(path.resolve('src/modules/admin/UsersView.tsx'), 'utf8');
+    const verificationsViewSrc = fs.readFileSync(path.resolve('src/modules/verifications/VerificationsView.tsx'), 'utf8');
+    const dashboardViewSrc = fs.readFileSync(path.resolve('src/modules/dashboard/DashboardView.tsx'), 'utf8');
+
+    assert(
+      /UserCog/.test(mobileBottomNavSrc) &&
+      /UserCog/.test(sidebarSrc) &&
+      /UserSearch/.test(sidebarSrc) &&
+      /FileCheck2/.test(sidebarSrc) &&
+      /FileSearch/.test(sidebarSrc) &&
+      /FileSearch/.test(mobileBottomNavSrc) &&
+      /Landmark/.test(mobileBottomNavSrc) &&
+      /FileBarChart/.test(mobileBottomNavSrc) &&
+      /KeyRound/.test(usersViewSrc) &&
+      !/Loading class records/.test(usersViewSrc) === false &&
+      /animate-pulse/.test(dashboardViewSrc) &&
+      /Faculty Review Only/.test(verificationsViewSrc) &&
+      /Own Proof \(Advisor Verify\)/.test(verificationsViewSrc),
+      'Role-specific menu icons, cold-start skeletons, KeyRound action icon & Verifications role guards are aligned'
     );
   } catch (err) {
     console.error('  [ERROR] Group 12 failed:', err);

@@ -30,6 +30,7 @@ export interface UsersViewProps {
   onApproveStudent?: (id: string | number, name: string) => void;
   onRejectStudent?: (id: string | number, name: string) => void;
   onBulkDownloadProfiles?: (customClassId?: string) => void;
+  isLoading?: boolean;
   onRefresh?: () => void;
   addToast?: (msg: string, type?: ToastType) => void;
 }
@@ -49,6 +50,7 @@ export function UsersView({
   onApproveStudent,
   onRejectStudent,
   onBulkDownloadProfiles,
+  isLoading = false,
   onRefresh = () => {},
   addToast = () => {},
 }: UsersViewProps) {
@@ -254,7 +256,7 @@ export function UsersView({
                   <PageLayout>
                     <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-2">
                       <h3 className="text-xl font-bold text-zinc-900">
-                        {isAdmin ? 'All Users' : isHOD ? 'Class Advisors & Students' : isIndustry ? 'Student Candidates & Placement Talent' : 'Students'}
+                        {isAdmin ? 'User Management' : isHOD ? 'Advisors & Students' : isIndustry ? 'Student Candidates & Placement Talent' : 'Class Students'}
                       </h3>
                       {/* SA Filters */}
                       {isAdmin && (
@@ -440,8 +442,8 @@ export function UsersView({
                     <Table className="w-full">
                       <THead>
                         <TR>
-                          <TH>Candidate Name</TH>
-                          <TH>{isAdvisor || isIndustry ? 'Register No' : 'Username'}</TH>
+                          <TH>{isIndustry ? 'Candidate Name' : isAdmin || isHOD ? 'User Name' : 'Student Name'}</TH>
+                          <TH>{isAdmin || isHOD ? 'Username / Reg No' : 'Register No'}</TH>
                           {isAdvisor && <TH>Email</TH>}
                           {!isAdvisor && <TH>{isAdmin || isIndustry ? 'Department' : 'Section / Class'}</TH>}
                           {isIndustry && <TH>Class / Section</TH>}
@@ -594,7 +596,7 @@ export function UsersView({
                                               addToast('Class Advisors can only view profiles of students in their assigned class', 'error');
                                             }
                                           }}
-                                          title="View Full Candidate Profile"
+                                          title={isIndustry ? 'View Candidate Profile' : 'View Student Profile'}
                                         >
                                           <UserIcon size={18} />
                                         </Button>
@@ -616,7 +618,7 @@ export function UsersView({
                                           onClick={() => resetPassword(u.id)}
                                           title="Reset Password"
                                         >
-                                          <ShieldCheck size={18} className="text-blue-500" />
+                                          <KeyRound size={18} className="text-blue-500" />
                                         </Button>
                                       )}
                                       {(isAdvisor || isHOD || isAdmin) && (
@@ -695,7 +697,13 @@ export function UsersView({
                               {filtered.length === 0 && (
                                 <TR>
                                   <TD colSpan={6} className="text-center text-zinc-500 text-sm py-12">
-                                    No matching records found.
+                                    {isLoading ? (
+                                      <span className="inline-flex items-center gap-2 font-medium text-zinc-500">
+                                        <Loader2 size={16} className="animate-spin" /> Loading class records...
+                                      </span>
+                                    ) : (
+                                      'No matching records found.'
+                                    )}
                                   </TD>
                                 </TR>
                               )}

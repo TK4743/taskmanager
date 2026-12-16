@@ -26,20 +26,25 @@ Upload either format from `dist-apk\`:
 - **Developer Portfolio / Contact URL:** `https://tharunkumark4743.netlify.app/`
 - **App Website URL:** `https://it-taskmanager.vercel.app/`
 - **Privacy Policy URL:** `https://it-taskmanager.vercel.app/privacy-policy`
-- **Short Description (<= 80 chars):**
-  `Academic tasks, proof verification, coding progress & placement readiness.`
+- **Short Description (`92 / 200` chars):**
+  `Academic tasks, proof verification, LeetCode/GitHub tracking & placement readiness portal.`
 
-- **Full Description:**
+- **Full Description (`1,341 / 4,000` chars):**
   ```text
-  VSBEC IT Vault is the official academic workflow, coding progress, and placement readiness companion app for the Department of Information Technology, VSB Engineering College.
+  VSBEC IT Vault is a comprehensive academic workflow, coding progress, and placement readiness platform built for students, faculty, and hiring partners.
 
-  Key Capabilities:
-  • Academic Tasks & Proof Submissions: View deadlines synced to IST, form project teams, submit screenshot or PDF proofs, and track live verification status.
-  • Role-Based Dashboards: Dedicated portals for Students, Student Coordinators, Class Advisors, Faculty, Heads of Department, Supreme Admins, and Corporate Hiring Partners.
-  • Coding Habit Tracking: Daily & weekly LeetCode and GitHub consistency tracking across classes and cohorts.
-  • Notice Board & Alerts: Instant institutional announcements, Telegram lock-screen notifications, and deadline reminders.
-  • Placement Readiness & Skill Gap Insights: Personalized 4-pillar readiness index, portfolio share links, and internship/job opportunities.
-  • Fair Assessment Integrity: View skill and coding assessment analytics directly on mobile while keeping proctored test-taking locked strictly to Laptop/Desktop browsers.
+  CORE ACADEMIC & COHORT FEATURES:
+  • Academic Tasks & Proof Submissions: View class assignments with live IST deadlines, collaborate in teams, upload screenshot or PDF proofs, and monitor verification status in real time.
+  • Role-Based Portals: Dedicated dashboards and workflows for Students, Student Coordinators, Class Advisors, Faculty, Heads of Department, Admins, and Corporate Hiring Partners.
+  • LeetCode & GitHub Habit Tracking: Automated daily & weekly coding consistency tracking, class leaderboards, and Excel analytics exports.
+  • Institutional Notice Board & Alerts: Timely announcements paired with Telegram lock-screen notifications, deadline reminders, and an automatic offline/reconnect indicator.
+  • Placement Readiness & Skill Gap Insights: 4-pillar placement eligibility scorecard, shareable student portfolio links, internship/job drives, and competency gap analysis.
+  • Fair Exam Integrity: Review assessment results and remedial guides on mobile while keeping proctored MCQ and coding tests locked exclusively to Laptop/Desktop browsers.
+
+  SUPPORT & PRIVACY:
+  Developer: Tharunkumar K
+  Contact Email: tharunkumark42007@gmail.com
+  Website: https://tharunkumark4743.netlify.app/
   ```
 
 ---
@@ -47,15 +52,11 @@ Upload either format from `dist-apk\`:
 ## 3. Store Graphics & Screenshots Ready
 Generated in `dist-apk\indus-store-kit\`:
 - **App Icon (`512 x 512` PNG):** `dist-apk\indus-store-kit\icon-512.png`
-- **Feature Graphic (`1024 x 500` PNG):** `dist-apk\indus-store-kit\feature-banner-1024x500.png`
-- **Device Screenshots (Upload 3–6 crisp phone screenshots):**
-  Recommended screens to capture on your phone cleanly:
-  1. Sign In & Registration screen
-  2. Student / Coordinator Dashboard
-  3. Academic Tasks & Team Proof card
-  4. Coding Progress (LeetCode / GitHub)
-  5. Options & Modules quick launcher (`2-column` grid)
-  6. Notice Board or Placement Rating screen
+- **Feature Graphic (`1024 x 500` PNG):** `dist-apk\indus-store-kit\feature-banner-1024x500.png` (Light cobalt-indigo theme)
+- **Light-Theme Device Screenshots (`1080 x 1920` PNG, ready for upload):**
+  1. `dist-apk\indus-store-kit\screenshots\01-dashboard-overview-1080x1920.png` — Live Class Dashboard & Achievement Analyzer
+  2. `dist-apk\indus-store-kit\screenshots\02-modules-launcher-1080x1920.png` — Role-Scoped Options & Modules Grid (`Laptop Only` exam guards)
+  3. `dist-apk\indus-store-kit\screenshots\03-portal-signin-1080x1920.png` — Light-Theme Unified Institutional Login & Role Portal
 
 ---
 

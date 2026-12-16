@@ -80,7 +80,7 @@ export function Header({
               </button>
               <div className="min-w-0">
                 <h2 className="text-sm md:text-xl font-bold text-zinc-900 dark:text-white tracking-tight truncate">
-                  {getHeaderTitle(view, isIndustry, codingPlatformTab)}
+                  {getHeaderTitle(view, isIndustry, codingPlatformTab, user)}
                 </h2>
                 <p className="hidden sm:block text-xs font-semibold text-zinc-400 uppercase tracking-wider truncate">
                   {isIndustry ? 'IT Vault • Corporate Portal' : 'VSBEC IT Vault'}
@@ -92,9 +92,9 @@ export function Header({
                 <>
                   {/* Desktop: show full button text; Mobile: icon only */}
                   <Button variant="success" className="hidden sm:flex items-center gap-2" onClick={() => (view === 'leetcode-targets' || view === 'coding-progress') ? handleDownloadCombinedExcel() : setShowExportModal(true)}>
-                    <FileDown size={18} /> {isAdmin || isHOD ? 'Export Custom Report' : 'Export Class Report'}
+                    <FileDown size={18} /> {isAdmin ? 'Export System Report' : isHOD ? 'Export Department Report' : 'Export Class Report'}
                   </Button>
-                  <Button variant="success" className="sm:hidden flex items-center justify-center p-2 aspect-square" title={isAdmin || isHOD ? 'Export Custom Report' : 'Export Class Report'} onClick={() => (view === 'leetcode-targets' || view === 'coding-progress') ? handleDownloadCombinedExcel() : setShowExportModal(true)}>
+                  <Button variant="success" className="sm:hidden flex items-center justify-center p-2 aspect-square" title={isAdmin ? 'Export System Report' : isHOD ? 'Export Department Report' : 'Export Class Report'} onClick={() => (view === 'leetcode-targets' || view === 'coding-progress') ? handleDownloadCombinedExcel() : setShowExportModal(true)}>
                     <FileDown size={16} />
                   </Button>
                 </>

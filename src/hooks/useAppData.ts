@@ -11,6 +11,24 @@ import type {
 } from '../types';
 import type { ProofPreviewData } from '../components/modals/ProofPreviewModal';
 
+function readPersistedCache<T>(key: string, fallback: T): T {
+  try {
+    const ss = sessionStorage.getItem(key);
+    if (ss) return JSON.parse(ss) as T;
+    const ls = localStorage.getItem(key);
+    if (ls) return JSON.parse(ls) as T;
+  } catch {}
+  return fallback;
+}
+
+function writePersistedCache(key: string, value: unknown): void {
+  try {
+    const serialized = JSON.stringify(value);
+    sessionStorage.setItem(key, serialized);
+    localStorage.setItem(key, serialized);
+  } catch {}
+}
+
 export function useAppData() {
   // Auth state
   const [user, setUser] = useState<User | null>(() => {
@@ -105,7 +123,7 @@ export function useAppData() {
   const [isLoading, setIsLoading] = useState<boolean>(() => {
     try {
       const hasCachedUser = !!localStorage.getItem('user');
-      const hasCachedTasks = !!sessionStorage.getItem('app_cache_tasks');
+      const hasCachedTasks = !!(sessionStorage.getItem('app_cache_tasks') || localStorage.getItem('app_cache_tasks'));
       return !(hasCachedUser && hasCachedTasks);
     } catch {
       return true;
@@ -127,36 +145,21 @@ export function useAppData() {
   }, []);
 
   // Core application entities
-  const [departments, setDepartments] = useState<Department[]>(() => {
-    try {
-      const cached = sessionStorage.getItem('app_cache_depts');
-      return cached ? JSON.parse(cached) : [];
-    } catch { return []; }
-  });
-  const [classes, setClasses] = useState<Class[]>(() => {
-    try {
-      const cached = sessionStorage.getItem('app_cache_classes');
-      return cached ? JSON.parse(cached) : [];
-    } catch { return []; }
-  });
-  const [users, setUsers] = useState<User[]>(() => {
-    try {
-      const cached = sessionStorage.getItem('app_cache_users');
-      return cached ? JSON.parse(cached) : [];
-    } catch { return []; }
-  });
-  const [tasks, setTasks] = useState<Task[]>(() => {
-    try {
-      const cached = sessionStorage.getItem('app_cache_tasks');
-      return cached ? JSON.parse(cached) : [];
-    } catch { return []; }
-  });
-  const [submissions, setSubmissions] = useState<Submission[]>(() => {
-    try {
-      const cached = sessionStorage.getItem('app_cache_submissions');
-      return cached ? JSON.parse(cached) : [];
-    } catch { return []; }
-  });
+  const [departments, setDepartments] = useState<Department[]>(() =>
+    readPersistedCache<Department[]>('app_cache_depts', [])
+  );
+  const [classes, setClasses] = useState<Class[]>(() =>
+    readPersistedCache<Class[]>('app_cache_classes', [])
+  );
+  const [users, setUsers] = useState<User[]>(() =>
+    readPersistedCache<User[]>('app_cache_users', [])
+  );
+  const [tasks, setTasks] = useState<Task[]>(() =>
+    readPersistedCache<Task[]>('app_cache_tasks', [])
+  );
+  const [submissions, setSubmissions] = useState<Submission[]>(() =>
+    readPersistedCache<Submission[]>('app_cache_submissions', [])
+  );
 
   // Role-specific stats
   const [hodStats, setHodStats] = useState<HODStats | null>(null);
@@ -515,23 +518,23 @@ export function useAppData() {
         const bData = await bootRes.json();
         if (bData.departments) {
           setDepartments(bData.departments);
-          try { sessionStorage.setItem('app_cache_depts', JSON.stringify(bData.departments)); } catch {}
+          writePersistedCache('app_cache_depts', bData.departments);
         }
         if (bData.classes) {
           setClasses(bData.classes);
-          try { sessionStorage.setItem('app_cache_classes', JSON.stringify(bData.classes)); } catch {}
+          writePersistedCache('app_cache_classes', bData.classes);
         }
         if (bData.users) {
           setUsers(bData.users);
-          try { sessionStorage.setItem('app_cache_users', JSON.stringify(bData.users)); } catch {}
+          writePersistedCache('app_cache_users', bData.users);
         }
         if (bData.tasks) {
           setTasks(bData.tasks);
-          try { sessionStorage.setItem('app_cache_tasks', JSON.stringify(bData.tasks)); } catch {}
+          writePersistedCache('app_cache_tasks', bData.tasks);
         }
         if (bData.submissions) {
           setSubmissions(bData.submissions);
-          try { sessionStorage.setItem('app_cache_submissions', JSON.stringify(bData.submissions)); } catch {}
+          writePersistedCache('app_cache_submissions', bData.submissions);
         }
         if (Array.isArray(bData.notifications)) {
           setNotifications(bData.notifications);
@@ -615,7 +618,10 @@ export function useAppData() {
         'app_cache_notifs',
         'app_cache_depts',
         'app_cache_classes'
-      ].forEach(k => sessionStorage.removeItem(k));
+      ].forEach(k => {
+        sessionStorage.removeItem(k);
+        localStorage.removeItem(k);
+      });
     } catch {}
     setToken(null);
     setUser(null);

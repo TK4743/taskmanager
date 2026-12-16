@@ -2,17 +2,26 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   LayoutDashboard,
-  CheckSquare,
+  ClipboardList,
   Code2,
+  Terminal,
   TrendingUp,
   MoreHorizontal,
   Users,
+  UserCog,
+  UserCheck,
+  UserSearch,
   ShieldCheck,
+  FileSearch,
+  FileBarChart,
+  Landmark,
   Building2,
+  Layers,
   BarChart3,
   Briefcase,
   FileText,
-  Bell,
+  FileCheck2,
+  Megaphone,
   Sparkles,
   Zap,
   Radio,
@@ -59,12 +68,13 @@ function renderNavIcon(iconKey: MobileNavItemDef['iconKey'], size = 20, classNam
     case 'dashboard':
       return <LayoutDashboard size={size} className={className} />;
     case 'tasks':
-      return <CheckSquare size={size} className={className} />;
+      return <ClipboardList size={size} className={className} />;
     case 'coding':
-    case 'coding-tests':
       return <Code2 size={size} className={className} />;
+    case 'coding-tests':
+      return <Terminal size={size} className={className} />;
     case 'notices':
-      return <Bell size={size} className={className} />;
+      return <Megaphone size={size} className={className} />;
     case 'skill-assessment':
       return <Sparkles size={size} className={className} />;
     case 'placement':
@@ -72,23 +82,33 @@ function renderNavIcon(iconKey: MobileNavItemDef['iconKey'], size = 20, classNam
     case 'teaching-hub':
       return <Radio size={size} className={className} />;
     case 'opportunities':
+    case 'postings':
       return <Briefcase size={size} className={className} />;
     case 'skill-gap':
       return <Zap size={size} className={className} />;
     case 'heatmap':
       return <BarChart3 size={size} className={className} />;
     case 'industry-approvals':
-    case 'postings':
-      return <Briefcase size={size} className={className} />;
+      return <UserCheck size={size} className={className} />;
     case 'departments':
+      return <Landmark size={size} className={className} />;
     case 'classes':
-      return <Building2 size={size} className={className} />;
+      return <Layers size={size} className={className} />;
+    case 'my-class':
+    case 'students':
+      return <GraduationCap size={size} className={className} />;
+    case 'user-cog':
+      return <UserCog size={size} className={className} />;
+    case 'candidates':
+      return <UserSearch size={size} className={className} />;
     case 'users':
       return <Users size={size} className={className} />;
     case 'verifications':
       return <ShieldCheck size={size} className={className} />;
+    case 'audit-proofs':
+      return <FileSearch size={size} className={className} />;
     case 'submissions':
-      return <CheckSquare size={size} className={className} />;
+      return <FileCheck2 size={size} className={className} />;
     case 'profile':
       return <User size={size} className={className} />;
     case 'settings':
@@ -96,7 +116,7 @@ function renderNavIcon(iconKey: MobileNavItemDef['iconKey'], size = 20, classNam
     case 'applications':
       return <FileText size={size} className={className} />;
     case 'reports':
-      return <TrendingUp size={size} className={className} />;
+      return <FileBarChart size={size} className={className} />;
     case 'company-profile':
       return <Building size={size} className={className} />;
     case 'more':

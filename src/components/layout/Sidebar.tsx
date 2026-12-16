@@ -5,7 +5,8 @@ import {
   Building2, Settings, ClipboardList, Code2, Bell, FileCheck, TrendingUp,
   Video, Compass, Code, Sparkles, Map, GraduationCap, CheckSquare,
   FileSpreadsheet, UserCheck, LogOut, X, Target, Megaphone, Radio, Zap,
-  BarChart3, ShieldCheck, CheckCircle2, User as UserIcon
+  BarChart3, ShieldCheck, CheckCircle2, User as UserIcon,
+  Layers, Landmark, UserCog, FileCheck2, UserSearch, FileSearch
 } from 'lucide-react';
 import { prefetchView } from '../common/helpers';
 import { cn } from '../../lib/utils';
@@ -151,7 +152,7 @@ export function Sidebar({
               onClick={() => { setView('industry-coding-assessments'); setIsMobileSidebarOpen(false); }}
             />
             <SidebarItem
-              icon={<Users size={20} className="text-sky-500" />}
+              icon={<UserSearch size={20} className="text-sky-500" />}
               label="Candidate Pool"
               active={view === 'users'}
               onClick={() => { setView('users'); setIsMobileSidebarOpen(false); }}
@@ -165,7 +166,7 @@ export function Sidebar({
               />
             )}
             <SidebarItem
-              icon={<TrendingUp size={20} className="text-rose-500" />}
+              icon={<FileBarChart size={20} className="text-rose-500" />}
               label="HR Reports"
               active={view === 'industry-reports'}
               onClick={() => { setView('industry-reports'); setIsMobileSidebarOpen(false); }}
@@ -200,7 +201,7 @@ export function Sidebar({
             />
 
             <SidebarItem
-              icon={<Code size={20} className="text-amber-500" />}
+              icon={<Code2 size={20} className="text-amber-500" />}
               label="Coding Progress"
               active={view === 'leetcode-targets' || view === 'coding-progress'}
               onClick={() => { setView('leetcode-targets'); setIsMobileSidebarOpen(false); }}
@@ -257,7 +258,7 @@ export function Sidebar({
                 )}
                 {FEATURE_FLAGS.codingTests && (
                   <SidebarItem
-                    icon={<Code size={20} className="text-indigo-500" />}
+                    icon={<Terminal size={20} className="text-indigo-500" />}
                     label="Coding Tests"
                     viewTarget="student-coding-assessments"
                     active={view === 'student-coding-assessments'}
@@ -289,27 +290,27 @@ export function Sidebar({
             {isAdmin && (
               <>
                 <SidebarItem
-                  icon={<Briefcase size={20} className="text-emerald-500" />}
+                  icon={<UserCheck size={20} className="text-emerald-500" />}
                   label="Industry Partners"
                   badge={pendingIndustryList.length > 0 ? `${pendingIndustryList.length} Pending` : undefined}
                   active={view === 'industry-approvals'}
                   onClick={() => { setView('industry-approvals'); setIsMobileSidebarOpen(false); }}
                 />
                 <SidebarItem
-                  icon={<Building2 size={20} className="text-violet-500" />}
+                  icon={<Landmark size={20} className="text-violet-500" />}
                   label="Departments"
                   active={view === 'departments'}
                   onClick={() => { setView('departments'); setIsMobileSidebarOpen(false); }}
                 />
                 <SidebarItem
-                  icon={<Building2 size={20} className="text-violet-500" />}
+                  icon={<Layers size={20} className="text-violet-500" />}
                   label="Classes & Sections"
                   active={view === 'classes'}
                   onClick={() => { setView('classes'); setIsMobileSidebarOpen(false); }}
                 />
                 <SidebarItem
-                  icon={<Users size={20} className="text-sky-500" />}
-                  label="HOD Accounts"
+                  icon={<UserCog size={20} className="text-sky-500" />}
+                  label="User Management"
                   active={view === 'users'}
                   onClick={() => { setView('users'); setIsMobileSidebarOpen(false); }}
                 />
@@ -319,21 +320,21 @@ export function Sidebar({
             {isHOD && (
               <>
                 <SidebarItem
-                  icon={<Briefcase size={20} className="text-emerald-500" />}
+                  icon={<UserCheck size={20} className="text-emerald-500" />}
                   label="Industry Partners"
                   badge={pendingIndustryList.length > 0 ? `${pendingIndustryList.length} Pending` : undefined}
                   active={view === 'industry-approvals'}
                   onClick={() => { setView('industry-approvals'); setIsMobileSidebarOpen(false); }}
                 />
                 <SidebarItem
-                  icon={<Building2 size={20} className="text-violet-500" />}
+                  icon={<Layers size={20} className="text-violet-500" />}
                   label="Classes"
                   active={view === 'classes'}
                   onClick={() => { setView('classes'); setIsMobileSidebarOpen(false); }}
                 />
                 <SidebarItem
                   icon={<Users size={20} className="text-sky-500" />}
-                  label="Users"
+                  label="Advisors & Students"
                   active={view === 'users'}
                   onClick={() => { setView('users'); setIsMobileSidebarOpen(false); }}
                 />
@@ -343,7 +344,7 @@ export function Sidebar({
             {isAdvisor && (
               <>
                 <SidebarItem
-                  icon={<Building2 size={20} className="text-violet-500" />}
+                  icon={<GraduationCap size={20} className="text-indigo-500" />}
                   label="My Class"
                   active={view === 'my-class'}
                   onClick={() => { setView('my-class'); setIsMobileSidebarOpen(false); }}
@@ -359,7 +360,7 @@ export function Sidebar({
 
             {(isCoordinator || isFaculty) && (
               <SidebarItem
-                icon={<Users size={20} className="text-sky-500" />}
+                icon={<GraduationCap size={20} className="text-sky-500" />}
                 label="Students"
                 active={view === 'users'}
                 onClick={() => { setView('users'); setIsMobileSidebarOpen(false); }}
@@ -368,9 +369,13 @@ export function Sidebar({
 
             {(isAdvisor || isHOD || isAdmin || isCoordinator || isFaculty) && (
               <SidebarItem
-                icon={<ShieldCheck size={20} className="text-emerald-600" />}
-                label="Verifications"
-                badge={pendingVerificationCount > 0 ? `${pendingVerificationCount} Pending` : undefined}
+                icon={
+                  isFaculty
+                    ? <FileSearch size={20} className="text-sky-600" />
+                    : <ShieldCheck size={20} className="text-emerald-600" />
+                }
+                label={isFaculty ? 'Proof Audits' : 'Verifications'}
+                badge={!isFaculty && pendingVerificationCount > 0 ? `${pendingVerificationCount} Pending` : undefined}
                 active={view === 'verifications'}
                 onClick={() => { setView('verifications'); setIsMobileSidebarOpen(false); }}
               />
@@ -379,7 +384,7 @@ export function Sidebar({
             {(isStudent || isCoordinator) && (
               <>
                 <SidebarItem
-                  icon={<CheckCircle2 size={20} className="text-teal-500" />}
+                  icon={<FileCheck2 size={20} className="text-teal-500" />}
                   label="My Submissions"
                   active={view === 'submissions'}
                   onClick={() => { setView('submissions'); setIsMobileSidebarOpen(false); }}

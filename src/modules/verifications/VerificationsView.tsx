@@ -991,6 +991,35 @@ export function VerificationsView({
 
                                     <div className="flex items-center gap-2 pt-1 border-t border-zinc-100 dark:border-zinc-800">
                                       {verificationFilter !== 'REJECTED' && s.status === 'SUBMITTED' ? (
+                                        isCoordinator && String(s.user_id) === String(user?.id) ? (
+                                          <>
+                                            <span className="flex-1 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-xl flex items-center gap-1 justify-center">
+                                              <Clock size={12} className="text-amber-600" /> Own Proof (Advisor Verify)
+                                            </span>
+                                            <Button
+                                              variant="secondary"
+                                              className="p-2 text-zinc-600 dark:text-zinc-400 rounded-xl"
+                                              onClick={() => setInspectingSubmission(s)}
+                                              title="Inspect full details"
+                                            >
+                                              <Eye size={16} />
+                                            </Button>
+                                          </>
+                                        ) : isFaculty ? (
+                                          <>
+                                            <span className="flex-1 text-[11px] font-bold text-zinc-600 bg-zinc-100 border border-zinc-200 px-2.5 py-1.5 rounded-xl flex items-center gap-1 justify-center">
+                                              <Eye size={12} /> Faculty Review Only
+                                            </span>
+                                            <Button
+                                              variant="secondary"
+                                              className="p-2 text-zinc-600 dark:text-zinc-400 rounded-xl"
+                                              onClick={() => setInspectingSubmission(s)}
+                                              title="Inspect full details"
+                                            >
+                                              <Eye size={16} />
+                                            </Button>
+                                          </>
+                                        ) : (
                                         <>
                                           <Button
                                             variant="success"
@@ -1015,6 +1044,7 @@ export function VerificationsView({
                                             <Eye size={16} />
                                           </Button>
                                         </>
+                                        )
                                       ) : (
                                         <>
                                           <Button
@@ -1388,6 +1418,10 @@ export function VerificationsView({
                                         isCoordinator && String(s.user_id) === String(user?.id) ? (
                                           <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1 shadow-2xs" title="Your own submission must be verified by Class Advisor or HOD">
                                             <Clock size={12} className="text-amber-600" /> Own Submission (Advisor Review)
+                                          </span>
+                                        ) : isFaculty ? (
+                                          <span className="text-[11px] font-bold text-zinc-600 bg-zinc-100 border border-zinc-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1 shadow-2xs" title="Faculty can review logs while Advisor/HOD verifies proofs">
+                                            <Eye size={12} className="text-zinc-500" /> View Only
                                           </span>
                                         ) : (
                                           <>

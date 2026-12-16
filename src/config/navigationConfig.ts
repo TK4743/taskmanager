@@ -31,8 +31,13 @@ export interface MobileNavItemDef {
     | 'industry-approvals'
     | 'departments'
     | 'classes'
+    | 'my-class'
     | 'users'
+    | 'user-cog'
+    | 'students'
+    | 'candidates'
     | 'verifications'
+    | 'audit-proofs'
     | 'submissions'
     | 'profile'
     | 'settings'
@@ -95,7 +100,8 @@ export const HEADER_VIEW_TITLES: Record<string, string> = {
 export function getHeaderTitle(
   view: string,
   isIndustry: boolean,
-  codingPlatformTab = 'LEETCODE'
+  codingPlatformTab = 'LEETCODE',
+  user?: User | null
 ): string {
   const canonical = canonicalizeViewId(view);
   if (isIndustry) {
@@ -104,6 +110,16 @@ export function getHeaderTitle(
     }
     if (canonical === 'users') return 'Candidate Talent Pool';
     if (canonical === 'settings') return 'Account Settings';
+  }
+  if (canonical === 'verifications') {
+    const flags = getRoleFlags(user);
+    if (flags.isFaculty) return 'Proof Audits';
+  }
+  if (canonical === 'users') {
+    const flags = getRoleFlags(user);
+    if (flags.isAdmin) return 'User Management';
+    if (flags.isHOD) return 'Advisors & Students';
+    if (flags.isAdvisor || flags.isCoordinator || flags.isFaculty) return 'Students';
   }
   if (canonical === 'leetcode-targets') {
     if (codingPlatformTab === 'LEETCODE') return 'LeetCode';
@@ -163,7 +179,10 @@ export function buildMobileNavigationPlan(
     tasks: {
       id: 'tasks',
       label: 'Tasks',
-      description: 'Track, submit & manage academic tasks',
+      description:
+        flags.isStudent && !flags.isCoordinator
+          ? 'View deadlines & upload submission proofs'
+          : 'Create, track & manage academic tasks',
       view: 'tasks',
       iconKey: 'tasks',
       colorClass: 'text-indigo-500',
@@ -180,7 +199,8 @@ export function buildMobileNavigationPlan(
     },
     submissions: {
       id: 'submissions',
-      label: 'My Submissions',
+      label: 'Proofs',
+      shortLabel: 'My Submissions',
       description: 'Uploaded proof ledgers & verification states',
       view: 'submissions',
       iconKey: 'submissions',
@@ -265,23 +285,25 @@ export function buildMobileNavigationPlan(
     },
     verifications: {
       id: 'verification',
-      label: 'Verify',
-      shortLabel: 'Verifications',
-      description: 'Review student proofs & team submissions',
+      label: flags.isFaculty ? 'Proof Audits' : 'Verify',
+      shortLabel: flags.isFaculty ? 'Proof Audits' : 'Verifications',
+      description: flags.isFaculty
+        ? 'Inspect department proof records (read-only)'
+        : 'Review & verify student proofs & team submissions',
       view: 'verifications',
       aliases: ['verification'],
-      iconKey: 'verifications',
-      colorClass: 'text-emerald-600',
+      iconKey: flags.isFaculty ? 'audit-proofs' : 'verifications',
+      colorClass: flags.isFaculty ? 'text-sky-600' : 'text-emerald-600',
       group: 'management',
-      badge: pendingVerify > 0 ? pendingVerify : undefined,
-      numericBadge: pendingVerify,
+      badge: !flags.isFaculty && pendingVerify > 0 ? pendingVerify : undefined,
+      numericBadge: flags.isFaculty ? 0 : pendingVerify,
     },
     'my-class': {
       id: 'my-class',
       label: 'My Class',
       description: 'Class roster, student profiles & resume export',
       view: 'my-class',
-      iconKey: 'classes',
+      iconKey: 'my-class',
       colorClass: 'text-violet-500',
       group: 'management',
     },
@@ -309,22 +331,34 @@ export function buildMobileNavigationPlan(
       label: flags.isIndustry
         ? 'Candidates'
         : flags.isAdmin
-          ? 'HODs'
-          : flags.isAdvisor || flags.isCoordinator || flags.isFaculty
-            ? 'Students'
-            : 'Users',
+          ? 'Users'
+          : flags.isHOD
+            ? 'Directory'
+            : 'Students',
       shortLabel: flags.isIndustry
         ? 'Candidate Pool'
         : flags.isAdmin
-          ? 'HOD Accounts'
-          : flags.isAdvisor || flags.isCoordinator || flags.isFaculty
-            ? 'Students'
-            : 'Users',
+          ? 'User Management'
+          : flags.isHOD
+            ? 'Advisors & Students'
+            : 'Class Students',
       description: flags.isIndustry
-        ? 'Browse talent profiles and ratings'
-        : 'Directory & role management',
+        ? 'Browse placement talent profiles and ratings'
+        : flags.isAdmin
+          ? 'Manage HODs, advisors, students & passwords'
+          : flags.isHOD
+            ? 'Department faculty advisors & student roster'
+            : flags.isAdvisor
+              ? 'Approve registrations & manage class roster'
+              : 'View student roster, progress & profiles',
       view: 'users',
-      iconKey: 'users',
+      iconKey: flags.isIndustry
+        ? 'candidates'
+        : flags.isAdmin
+          ? 'user-cog'
+          : flags.isHOD || flags.isAdvisor
+            ? 'users'
+            : 'students',
       colorClass: 'text-sky-500',
       group: 'management',
     },
@@ -504,14 +538,14 @@ export function buildMobileNavigationPlan(
       'settings',
     ];
   } else if (flags.isFaculty) {
-    primaryKeys = ['dashboard', 'tasks', 'verifications', 'users'];
+    primaryKeys = ['dashboard', 'tasks', 'leetcode-targets', 'users'];
     orderedAllKeys = [
       'dashboard',
       'tasks',
       'notice-board',
       'leetcode-targets',
-      'verifications',
       'users',
+      'verifications',
       'institutional-skill-heatmap',
       'live-teaching-hub',
       'settings',
@@ -537,12 +571,12 @@ export function buildMobileNavigationPlan(
       'settings',
     ];
   } else if (isRegularStudent) {
-    primaryKeys = ['dashboard', 'tasks', 'leetcode-targets', 'skill-gap-analyzer'];
+    primaryKeys = ['dashboard', 'tasks', 'leetcode-targets', 'submissions'];
     orderedAllKeys = [
       'dashboard',
       'tasks',
-      'notice-board',
       'submissions',
+      'notice-board',
       'leetcode-targets',
       'skill-assessment',
       'student-coding-assessments',

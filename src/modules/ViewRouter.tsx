@@ -102,6 +102,7 @@ export function ViewRouter({ app }: { app: any }) {
         myClass={app.myClass}
         pendingIndustryList={app.pendingIndustryList}
         myLeetcodeProgress={app.myLeetcodeProgress}
+        isLoading={app.isLoading}
         setView={app.setView}
         onOpenTelegramModal={() => app.setShowTelegramLinkModal(true)}
         addToast={app.addToast}
@@ -260,6 +261,7 @@ export function ViewRouter({ app }: { app: any }) {
           isIndustry={app.isIndustry}
           myClass={app.myClass}
           onViewStudentProfile={(id) => app.setViewingStaffStudentProfile(id)}
+          isLoading={app.isLoading}
           onRefresh={app.fetchUsers}
           addToast={app.addToast}
         />
