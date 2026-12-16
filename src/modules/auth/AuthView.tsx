@@ -502,7 +502,7 @@ export function AuthView({ onLoginSuccess, onToast }: AuthViewProps) {
                             <GraduationCap size={15} />
                           </div>
                           <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 bg-white dark:bg-zinc-800 px-1.5 py-0.5 rounded-md border border-blue-200/80 dark:border-blue-800/60 flex items-center gap-0.5 shadow-2xs group-hover:border-blue-400 transition-colors">
-                            OTP <ChevronRight size={10} className="group-hover:translate-x-0.5 transition-transform" />
+                            Join <ChevronRight size={10} className="group-hover:translate-x-0.5 transition-transform" />
                           </span>
                         </div>
                         <div>
@@ -510,7 +510,7 @@ export function AuthView({ onLoginSuccess, onToast }: AuthViewProps) {
                             Student Join
                           </p>
                           <p className="text-[10px] text-zinc-500 dark:text-zinc-400 font-medium truncate mt-0.5">
-                            Verify & join section
+                            Create student account
                           </p>
                         </div>
                       </button>
