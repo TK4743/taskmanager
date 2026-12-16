@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
 
 # TaskManager (`VSBEC IT Vault`)
 
@@ -48,6 +48,70 @@ flowchart TD
     Sync --> PG
     Auth --> Cloud
 ```
+
+---
+
+## Existing Solutions & Critical Gaps
+
+- **Fragmented Academic Tracking**: Colleges typically rely on disconnected spreadsheets, Google Forms, and manual attendance logs, making it difficult to track student task completion, coding progress, and placement readiness in one place.
+- **Unverified Self-Reported Coding Metrics**: Existing portals lack automated verification against live LeetCode and GitHub telemetry, leaving faculty without reliable algorithmic benchmarks or skill-gap analytics.
+- **Unproctored Coding Assessments**: Standard LMS platforms do not enforce desktop-only exam locks, multi-language test-case execution, or proctoring event logging during coding evaluations.
+- **Single-Point-of-Failure Hosting**: Conventional campus web apps lack active-active failover, real-time SSE updates, and native mobile packaging for on-the-go student and faculty access.
+
+---
+
+## Proposed Solution
+
+**TaskManager (`VSBEC IT Vault`)** unifies institutional task governance, proctored multi-language coding assessments, and automated LeetCode/GitHub telemetry into a single role-scoped platform:
+
+- **Role-Scoped Governance**: Enforces strict JWT + `bcryptjs` RBAC boundaries across `SUPREME_ADMIN`, `HOD`, `CLASS_ADVISOR`, `FACULTY`, `STAFF`, `STUDENT`, `INDUSTRY`, and `INDUSTRY_GUEST` roles (`src/lib/rbac.ts`).
+- **Proctored Coding Sandbox**: Embeds Monaco Editor (`@monaco-editor/react`) with C, C++, Java, and Python execution against public and hidden test cases (`services/codingSandboxService.ts`), backed by desktop-only exam locks and proctoring logs.
+- **Automated Telemetry & Placement Readiness**: Synchronizes LeetCode and GitHub activity via scheduled crons and `services/githubSyncService.ts` to compute placement readiness indices, skill heatmaps, and exportable ExcelJS/jsPDF dossiers.
+- **High-Availability Web & Android Delivery**: Routes traffic across dual Vercel production nodes with circuit-breaker failover (`src/utils/apiLoadBalancer.ts`), SSE event streams, Telegram bot alerts, VAPID Web Push, and a Capacitor 6 Android app (`com.vsbec.itvault`).
+
+---
+
+## Technical Approach & System Architecture
+
+```mermaid
+flowchart TD
+    subgraph ClientLayer ["Client Layer (Web SPA & Android)"]
+        Web["React 19 + Vite 6 + Tailwind CSS v4"]
+        Mobile["Capacitor 6 Android (com.vsbec.itvault)"]
+        Router["Active-Active Load Balancer (apiLoadBalancer.ts)"]
+        Web --> Router
+        Mobile --> Router
+    end
+
+    subgraph APILayer ["Express 4 Serverless API (Vercel sin1)"]
+        RBAC["JWT Auth, Brevo OTP & RBAC (src/lib/rbac.ts)"]
+        SandboxSvc["Coding Sandbox (codingSandboxService.ts)"]
+        SyncSvc["GitHub & LeetCode Sync (githubSyncService.ts)"]
+        NotifySvc["SSE Stream, Telegram Webhooks & VAPID Push"]
+    end
+
+    subgraph StorageLayer ["Persistence & External Services"]
+        DB[("Supabase PostgreSQL (54 Tables)")]
+        Media["Cloudinary Media & Sentry Monitoring"]
+    end
+
+    Router --> RBAC
+    Router --> SandboxSvc
+    Router --> SyncSvc
+    RBAC --> DB
+    SandboxSvc --> DB
+    SyncSvc --> DB
+    NotifySvc --> DB
+    RBAC --> Media
+```
+
+---
+
+## Impact
+
+- **365+ Active Students**: Adopted across V.S.B. Engineering College (VSBEC) for daily task governance, coding practice, and placement preparation.
+- **SIH Top 50 Recognition**: Recognized in the Smart India Hackathon (SIH) Top 50 for its unified institutional governance and proctored assessment architecture.
+- **End-to-End Placement Readiness**: Eliminates manual spreadsheet tracking by automating LeetCode/GitHub telemetry, skill-gap heatmaps, and recruiter-ready student portfolios.
 
 ---
 
