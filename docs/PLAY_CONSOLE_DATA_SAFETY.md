@@ -12,7 +12,7 @@
    - **Photos and videos / Files and docs (Task Proof Screenshots & PDFs):** App functionality (only when uploaded by the student/faculty). Auto-purged from CDN after 30 days.
    - **App info and performance (Crash logs & diagnostics):** Analytics / App reliability (`POST /api/telemetry/client-error`).
 3. **Is data encrypted in transit?** Yes (`https://`).
-4. **Account / Data Deletion Request:** Users can email `vsbecitc2428@gmail.com` or contact their Department Admin (`SUPREME_ADMIN`) for account removal.
+4. **Account / Data Deletion Request:** Users can email `tharunkumark42007@gmail.com` or contact `Tharunkumar K` (`https://tharunkumark4743.netlify.app/`) for account removal.
 
 ## Optional Future Setup: Background FCM Push (Requires Your Firebase Project)
 Android Push via FCM is intentionally unbundled right now to keep APK size minimal and avoid invalid empty configs:

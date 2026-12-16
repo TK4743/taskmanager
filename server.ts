@@ -1040,7 +1040,7 @@ async function startServer() {
 </head>
 <body>
   <h1>Privacy Policy — VSBEC IT Vault</h1>
-  <p class="meta">Package: <code>com.vsbec.itvault</code> • Institution: VSB Engineering College, Department of Information Technology • Contact: <a href="mailto:vsbecitc2428@gmail.com">vsbecitc2428@gmail.com</a></p>
+  <p class="meta">Package: <code>com.vsbec.itvault</code> • Developer: <a href="https://tharunkumark4743.netlify.app/">Tharunkumar K</a> • Contact: <a href="mailto:tharunkumark42007@gmail.com">tharunkumark42007@gmail.com</a></p>
 
   <h2>1. Data Collected</h2>
   <p>VSBEC IT Vault collects institutional academic identity details (full name, institutional email address, register number, assigned class/department), academic task proof uploads (screenshots/PDF receipts), competitive programming handles (LeetCode/GitHub), optional Telegram notification chat IDs, and sanitized crash diagnostics.</p>
@@ -1057,7 +1057,7 @@ async function startServer() {
   </ul>
 
   <h2>4. Retention &amp; Deletion</h2>
-  <p>Uploaded proof screenshots older than 30 days are automatically purged from media CDN storage while preserving academic audit records. Students and institutional users can request account/data deletion anytime by emailing <a href="mailto:vsbecitc2428@gmail.com">vsbecitc2428@gmail.com</a>.</p>
+  <p>Uploaded proof screenshots older than 30 days are automatically purged from media CDN storage while preserving academic audit records. Students and institutional users can request account/data deletion anytime by emailing <a href="mailto:tharunkumark42007@gmail.com">tharunkumark42007@gmail.com</a>.</p>
 </body>
 </html>`);
   });

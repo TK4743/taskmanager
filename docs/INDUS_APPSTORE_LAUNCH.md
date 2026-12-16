@@ -1,6 +1,6 @@
 # Indus Appstore (PhonePe) Launch Kit — VSBEC IT Vault
 
-Complete copy-paste submission guide and verified metadata for **Indus Appstore Developer Console** (`https://indusappstore.com/` / Developer Console).
+Complete copy-paste submission guide and verified metadata for **Indus Appstore / PhonePe Appstore Developer Console** (https://developer.phonepeappstore.com).
 
 ---
 
@@ -21,9 +21,10 @@ Upload either format from `dist-apk\`:
 - **App Title:** `VSBEC IT Vault`
 - **Primary Category:** `Education`
 - **App Type / Pricing:** `Free` (No Ads / No In-App Purchases)
-- **Developer / Organization Name:** `VSB Engineering College - Dept. of IT` (or individual developer `Tharunkumar K`)
-- **Support Email:** `vsbecitc2428@gmail.com`
-- **Website URL:** `https://it-taskmanager.vercel.app/`
+- **Developer / Account Name:** `Tharunkumar K`
+- **Support Email:** `tharunkumark42007@gmail.com`
+- **Developer Portfolio / Contact URL:** `https://tharunkumark4743.netlify.app/`
+- **App Website URL:** `https://it-taskmanager.vercel.app/`
 - **Privacy Policy URL:** `https://it-taskmanager.vercel.app/privacy-policy`
 - **Short Description (<= 80 chars):**
   `Academic tasks, proof verification, coding progress & placement readiness.`

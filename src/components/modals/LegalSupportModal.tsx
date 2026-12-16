@@ -259,15 +259,23 @@ export const LegalSupportModal: React.FC<LegalSupportModalProps> = ({
                     <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center">
                       <Mail size={16} />
                     </div>
-                    <h5 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Department Technical Support</h5>
+                    <h5 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Developer &amp; Technical Support</h5>
                     <p className="text-xs text-zinc-500">
-                      For account activation, password resets, or database corrections:
+                      For account activation, password resets, or support inquiries (Tharunkumar K):
                     </p>
                     <a
-                      href="mailto:it.taskmanager.vsbec@gmail.com"
+                      href="mailto:tharunkumark42007@gmail.com"
                       className="text-xs font-bold text-indigo-600 hover:underline block pt-1"
                     >
-                      it.taskmanager.vsbec@gmail.com
+                      tharunkumark42007@gmail.com
+                    </a>
+                    <a
+                      href="https://tharunkumark4743.netlify.app/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-semibold text-zinc-500 hover:text-indigo-600 hover:underline flex items-center gap-1"
+                    >
+                      <span>tharunkumark4743.netlify.app</span> <ExternalLink size={11} />
                     </a>
                   </div>
 
