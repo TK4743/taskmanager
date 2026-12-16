@@ -774,6 +774,109 @@ try {
   testsFailed++;
 }
 
+// ── TEST GROUP 9: Android APK / TWA & App Store Readiness Gates ─────────────
+console.log('\n--- Test Group 9: Android APK / TWA & App Store Readiness Gates ---');
+try {
+  const pkgJson = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
+  assert(
+    pkgJson.homepage === 'https://it-taskmanager.vercel.app/',
+    'package.json homepage targets canonical production origin'
+  );
+
+  const webManifest = JSON.parse(fs.readFileSync(path.resolve('public/manifest.json'), 'utf8'));
+  const icons = Array.isArray(webManifest.icons) ? webManifest.icons : [];
+  const has192Any = icons.some((i) => i.sizes === '192x192' && i.type === 'image/png' && String(i.purpose || 'any').includes('any'));
+  const has512Any = icons.some((i) => i.sizes === '512x512' && i.type === 'image/png' && String(i.purpose || 'any').includes('any'));
+  const has192Mask = icons.some((i) => i.sizes === '192x192' && i.type === 'image/png' && String(i.purpose || '').includes('maskable'));
+  const has512Mask = icons.some((i) => i.sizes === '512x512' && i.type === 'image/png' && String(i.purpose || '').includes('maskable'));
+
+  let allPngDimensionsValid = icons.length >= 4;
+  for (const icon of icons) {
+    const relPath = String(icon.src || '').replace(/^\/+/, '');
+    const fullIconPath = path.resolve('public', relPath);
+    if (!fs.existsSync(fullIconPath)) {
+      allPngDimensionsValid = false;
+      continue;
+    }
+    if (icon.type === 'image/png' && /^\d+x\d+$/.test(String(icon.sizes || ''))) {
+      const [expW, expH] = icon.sizes.split('x').map(Number);
+      const buf = fs.readFileSync(fullIconPath);
+      const isPngSig = buf.length >= 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+      const w = isPngSig ? buf.readUInt32BE(16) : -1;
+      const h = isPngSig ? buf.readUInt32BE(20) : -1;
+      if (!isPngSig || w !== expW || h !== expH) {
+        allPngDimensionsValid = false;
+      }
+    }
+  }
+  assert(
+    webManifest.id === '/' && has192Any && has512Any && has192Mask && has512Mask && allPngDimensionsValid,
+    'public/manifest.json declares id="/" and valid PNG 192/512 any + maskable icons matching exact disk dimensions'
+  );
+
+  const assetLinks = JSON.parse(fs.readFileSync(path.resolve('public/.well-known/assetlinks.json'), 'utf8'));
+  const twaManifest = JSON.parse(fs.readFileSync(path.resolve('android-twa/twa-manifest.json'), 'utf8'));
+  const firstEntry = Array.isArray(assetLinks) ? assetLinks[0] : null;
+  const assetSha = firstEntry?.target?.sha256_cert_fingerprints?.[0] || '';
+  const twaSha = twaManifest?.fingerprints?.[0]?.value || '';
+  assert(
+    Boolean(firstEntry) &&
+    Array.isArray(firstEntry.relation) &&
+    firstEntry.relation.includes('delegate_permission/common.handle_all_urls') &&
+    firstEntry.target?.namespace === 'android_app' &&
+    firstEntry.target?.package_name === 'com.vsbec.itvault' &&
+    /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(assetSha) &&
+    assetSha === twaSha,
+    'public/.well-known/assetlinks.json matches twa-manifest.json package_name and release SHA-256 fingerprint'
+  );
+
+  const gradleSrc = fs.readFileSync(path.resolve('android-twa/app/build.gradle'), 'utf8');
+  assert(
+    twaManifest.packageId === 'com.vsbec.itvault' &&
+    twaManifest.host === 'it-taskmanager.vercel.app' &&
+    twaManifest.webManifestUrl === 'https://it-taskmanager.vercel.app/manifest.json' &&
+    /applicationId\s+['"]com\.vsbec\.itvault['"]/.test(gradleSrc) &&
+    /resValue\s+["']string["'],\s*["']webManifestUrl["'],\s*['"]https:\/\/it-taskmanager\.vercel\.app\/manifest\.json['"]/.test(gradleSrc) &&
+    !/(localhost|127\.0\.0\.1)/i.test(gradleSrc),
+    'android-twa build.gradle & twa-manifest.json point strictly to production HTTPS URLs with zero localhost refs'
+  );
+
+  const appTsxSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+  const unauthIdx = appTsxSrc.indexOf('!app.token || !app.user');
+  const nextReturnIdx = appTsxSrc.indexOf('\n  return (', Math.max(0, unauthIdx));
+  const unauthSlice = unauthIdx !== -1 && nextReturnIdx > unauthIdx ? appTsxSrc.slice(unauthIdx, nextReturnIdx) : '';
+  const serverSrc = fs.readFileSync(path.resolve('server.ts'), 'utf8');
+  const vercelJson = JSON.parse(fs.readFileSync(path.resolve('vercel.json'), 'utf8'));
+  const gitignoreSrc = fs.readFileSync(path.resolve('.gitignore'), 'utf8');
+  const hasAssetlinksHeader = Array.isArray(vercelJson.headers) && vercelJson.headers.some((h) => String(h.source || '').includes('assetlinks'));
+
+  assert(
+    /<LegalSupportModal\b/.test(unauthSlice) &&
+    /express\.static\([\s\S]*?dotfiles:\s*['"]allow['"]/.test(serverSrc) &&
+    hasAssetlinksHeader &&
+    /\*\.apk/.test(gitignoreSrc) &&
+    /\*\.aab/.test(gitignoreSrc) &&
+    /\*\.keystore/.test(gitignoreSrc) &&
+    /dist-apk\//.test(gitignoreSrc),
+    'Public legal routes, .well-known dotfile serving (Express + Vercel), and APK/keystore .gitignore guards are active'
+  );
+
+  const apkArtifact = path.resolve('dist-apk/IT-Vault-v1.0.1-release.apk');
+  const aabArtifact = path.resolve('dist-apk/IT-Vault-v1.0.1-release.aab');
+  if (fs.existsSync(apkArtifact) && fs.existsSync(aabArtifact)) {
+    const apkBuf = fs.readFileSync(apkArtifact);
+    const aabBuf = fs.readFileSync(aabArtifact);
+    assert(
+      apkBuf.length > 500000 && apkBuf[0] === 0x50 && apkBuf[1] === 0x4b &&
+      aabBuf.length > 500000 && aabBuf[0] === 0x50 && aabBuf[1] === 0x4b,
+      'Local release APK & AAB build artifacts exist and carry valid ZIP/APK binary headers'
+    );
+  }
+} catch (err) {
+  console.error('  [ERROR] Group 9 failed:', err);
+  testsFailed++;
+}
+
 console.log('\n==============================================================');
 console.log(`TOTAL TESTS: ${testsPassed + testsFailed} | PASSED: ${testsPassed} | FAILED: ${testsFailed}`);
 console.log('==============================================================');

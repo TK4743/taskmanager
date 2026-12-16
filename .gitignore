@@ -28,5 +28,15 @@ win-unpacked/
 dist-electron/
 dist-apk/
 *.apk
+*.aab
+*.keystore
+*.jks
+android-twa/.gradle/
+android-twa/build/
+android-twa/app/build/
+android-twa/*.apk
+android-twa/*.aab
 *.exe
 .vercel
+
+*.idsig

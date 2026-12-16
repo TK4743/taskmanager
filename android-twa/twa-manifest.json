@@ -1,0 +1,49 @@
+{
+  "packageId": "com.vsbec.itvault",
+  "host": "it-taskmanager.vercel.app",
+  "name": "VSBEC IT Vault",
+  "launcherName": "IT Vault",
+  "display": "standalone",
+  "themeColor": "#4F46E5",
+  "themeColorDark": "#09090B",
+  "navigationColor": "#FFFFFF",
+  "navigationColorDark": "#09090B",
+  "navigationDividerColor": "#E4E4E7",
+  "navigationDividerColorDark": "#27272A",
+  "backgroundColor": "#FFFFFF",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://it-taskmanager.vercel.app/icon-512.png",
+  "maskableIconUrl": "https://it-taskmanager.vercel.app/icon-maskable-512.png",
+  "monochromeIconUrl": "https://it-taskmanager.vercel.app/badge.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "../dist-apk/itvault-release.keystore",
+    "alias": "itvault"
+  },
+  "appVersionName": "1.0.1",
+  "appVersion": "1.0.1",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://it-taskmanager.vercel.app/manifest.json",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://it-taskmanager.vercel.app/",
+  "minSdkVersion": 24,
+  "orientation": "portrait",
+  "fingerprints": [
+    {
+      "name": "release",
+      "value": "7A:AA:B3:CB:AD:99:84:7D:82:E2:2A:F9:D3:77:EF:FE:B9:7F:33:47:FB:E6:D4:A1:5D:8A:20:C1:90:F9:EC:B2"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": []
+}

@@ -15833,6 +15833,7 @@ async function startServer() {
         maxAge: '1y',
         immutable: true,
         index: false,
+        dotfiles: 'allow',
       }));
       app.get('*', (req, res) => res.sendFile(distIndexPath));
     } else {

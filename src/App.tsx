@@ -12,6 +12,7 @@ import { ToastContainer } from './components/ui/Toast';
 import { AuthView } from './modules/auth/AuthView';
 import { ViewRouter } from './modules/ViewRouter';
 import { GlobalModals } from './components/modals/GlobalModals';
+import { LegalSupportModal } from './components/modals/LegalSupportModal';
 import { getDefaultViewForUser } from './lib/rbac';
 
 const PublicStudentPortfolioView = lazyWithRetry(() => import('./modules/portfolio/PublicStudentPortfolioView'));
@@ -44,6 +45,11 @@ function AppContent() {
             app.setView(getDefaultViewForUser(usr));
           }}
           onToast={app.addToast}
+        />
+        <LegalSupportModal
+          isOpen={Boolean(app.footerModal)}
+          type={app.footerModal}
+          onClose={() => app.setFooterModal(null)}
         />
         <ToastContainer toasts={app.toasts} removeToast={app.removeToast} />
       </div>
