@@ -156,6 +156,10 @@
       "destination": "/api/index.ts"
     },
     {
+      "source": "/privacy-policy",
+      "destination": "/api/index.ts"
+    },
+    {
       "source": "/api",
       "destination": "/api/index.ts"
     },

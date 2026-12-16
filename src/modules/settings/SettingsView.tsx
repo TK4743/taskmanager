@@ -23,6 +23,8 @@ import { Badge } from '../../components/ui/Badge';
 import { PageLayout } from '../../components/layout/PageLayout';
 import { getStudentRegisterNumber } from '../../components/common/helpers';
 import { copyToClipboardSafe } from '../../utils/clipboard';
+import { isNativeCapacitorApp } from '../../utils/capacitorDetect';
+import { NativePermissionsSettingsCard } from '../../components/modals/NativePermissionsModal';
 import { SystemAutomationControlsCard } from '../admin/SystemAutomationControlsCard';
 import type { User as UserType, ToastType } from '../../types';
 
@@ -162,7 +164,7 @@ export function SettingsView({
     setPushTestLoading(true);
     try {
       // Show immediate notification on laptop/desktop via active Service Worker
-      if ('Notification' in window && Notification.permission === 'granted') {
+      if (!isNativeCapacitorApp() && 'serviceWorker' in navigator && 'Notification' in window && Notification.permission === 'granted') {
         try {
           const reg = await navigator.serviceWorker.ready;
           if (reg && reg.showNotification) {
@@ -381,11 +383,26 @@ export function SettingsView({
           </div>
 
           <div className="space-y-4">
+            {isNativeCapacitorApp() && (
+              <NativePermissionsSettingsCard
+                onToast={(msg, type) =>
+                  addToast(msg, type === 'warning' ? 'info' : (type || 'info'))
+                }
+              />
+            )}
             {!pushSupported ? (
               <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 text-amber-900 text-xs flex items-center gap-3">
                 <AlertTriangle size={18} className="shrink-0 text-amber-600" />
                 <span>
-                  Push notifications are not supported on this specific browser. If you are on an iPhone/iPad, please tap <b>Share &gt; Add to Home Screen</b> to install the app and enable notifications (iOS 16.4+).
+                  {isNativeCapacitorApp() ? (
+                    <>
+                      Browser Web Push is disabled inside the standalone Android APK (Chrome is not used). Enable <b>Telegram Bot Alerts</b> below for instant mobile lock-screen notifications.
+                    </>
+                  ) : (
+                    <>
+                      Push notifications are not supported on this specific browser. If you are on an iPhone/iPad, please tap <b>Share &gt; Add to Home Screen</b> to install the app and enable notifications (iOS 16.4+).
+                    </>
+                  )}
                 </span>
               </div>
             ) : (

@@ -63,7 +63,7 @@ export function Header({
   }
 }: HeaderProps) {
   return (
-          <header className="h-14 md:h-20 bg-white border-b border-zinc-200 px-3 md:px-8 flex items-center justify-between shrink-0 gap-2">
+          <header className="h-14 md:h-20 bg-white dark:bg-[#121217] border-b border-zinc-200 dark:border-zinc-800 px-3 md:px-8 flex items-center justify-between shrink-0 gap-2">
             <div className="flex items-center gap-2 md:gap-4 min-w-0">
               <button
                 type="button"
@@ -79,7 +79,7 @@ export function Header({
                 <Menu size={22} className="stroke-[2.2]" />
               </button>
               <div className="min-w-0">
-                <h2 className="text-sm md:text-xl font-bold text-zinc-900 tracking-tight truncate">
+                <h2 className="text-sm md:text-xl font-bold text-zinc-900 dark:text-white tracking-tight truncate">
                   {getHeaderTitle(view, isIndustry, codingPlatformTab)}
                 </h2>
                 <p className="hidden sm:block text-xs font-semibold text-zinc-400 uppercase tracking-wider truncate">

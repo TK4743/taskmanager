@@ -8,6 +8,37 @@ export interface RoleFlags {
   isCoordinator: boolean;
   isFaculty: boolean;
   isIndustry: boolean;
+  isIndustryGuest: boolean;
+}
+
+const VIEW_ALIASES: Record<string, string> = {
+  'coding-progress': 'leetcode-targets',
+  coding_progress: 'leetcode-targets',
+  leetcode_targets: 'leetcode-targets',
+  verification: 'verifications',
+  assessment: 'skill-assessment',
+  assessments: 'skill-assessment',
+  placement: 'placement-readiness',
+  'placement-rating': 'placement-readiness',
+  boost: 'placement-readiness',
+  'boost-readiness': 'placement-readiness',
+  'teaching-hub': 'live-teaching-hub',
+  'coding-tests': 'student-coding-assessments',
+  'skill-gap': 'skill-gap-analyzer',
+  analyzer: 'skill-gap-analyzer',
+  'progress-analyzer': 'skill-gap-analyzer',
+  'skill-heatmap': 'institutional-skill-heatmap',
+  heatmap: 'institutional-skill-heatmap',
+  sources: 'feature-comparison',
+  'industry-portal': 'industry-dashboard',
+};
+
+/**
+ * Resolve any route/tab alias to its canonical view identifier.
+ */
+export function canonicalizeViewId(view: string): string {
+  const key = (view || 'dashboard').trim().toLowerCase();
+  return VIEW_ALIASES[key] || key || 'dashboard';
 }
 
 /**
@@ -21,8 +52,18 @@ export function getRoleFlags(user: User | null | undefined): RoleFlags {
   const isStudent = role === 'STUDENT';
   const isCoordinator = Boolean(role === 'STUDENT' && user?.is_coordinator);
   const isFaculty = role === 'FACULTY' || role === 'STAFF';
-  const isIndustry = role === 'INDUSTRY' || role === 'INDUSTRY_GUEST';
-  return { isAdmin, isHOD, isAdvisor, isStudent, isCoordinator, isFaculty, isIndustry };
+  const isIndustryGuest = role === 'INDUSTRY_GUEST';
+  const isIndustry = role === 'INDUSTRY' || isIndustryGuest;
+  return {
+    isAdmin,
+    isHOD,
+    isAdvisor,
+    isStudent,
+    isCoordinator,
+    isFaculty,
+    isIndustry,
+    isIndustryGuest,
+  };
 }
 
 /**
@@ -36,6 +77,9 @@ export function getDefaultViewForUser(user: User | null | undefined): string {
 const VIEW_PERMISSION_RULES: Record<string, (flags: RoleFlags) => boolean> = {
   'public-portfolio': () => true,
   'feature-comparison': () => true,
+  privacy: () => true,
+  terms: () => true,
+  support: () => true,
   settings: () => true,
 
   dashboard: f => !f.isIndustry,
@@ -43,20 +87,21 @@ const VIEW_PERMISSION_RULES: Record<string, (flags: RoleFlags) => boolean> = {
   'notice-board': f => !f.isIndustry,
   'leetcode-targets': f => !f.isIndustry,
   'live-teaching-hub': f => !f.isIndustry,
-  'placement-readiness': () => true,
+  'placement-readiness': f =>
+    f.isStudent || f.isAdvisor || f.isHOD || f.isAdmin || (f.isIndustry && !f.isIndustryGuest),
 
   // Student-only academic views (Coordinators are still STUDENTs)
   submissions: f => f.isStudent || f.isCoordinator,
   profile: f => f.isStudent,
   opportunities: f => f.isStudent,
   'student-coding-assessments': f => f.isStudent,
-  'skill-gap-analyzer': f => f.isStudent || f.isAdvisor || f.isHOD || f.isAdmin || f.isFaculty,
-  'skill-assessment': f => f.isStudent || f.isFaculty || f.isAdvisor || f.isHOD || f.isAdmin,
+  'skill-gap-analyzer': f => f.isStudent,
+  'skill-assessment': f => f.isStudent || f.isAdvisor || f.isHOD || f.isAdmin,
 
   // Verification / Management
   verifications: f => f.isAdmin || f.isHOD || f.isAdvisor || f.isCoordinator || f.isFaculty,
-  users: f => f.isAdmin || f.isHOD || f.isAdvisor || f.isCoordinator || f.isFaculty,
-  'my-class': f => f.isAdvisor || f.isCoordinator,
+  users: f => f.isAdmin || f.isHOD || f.isAdvisor || f.isCoordinator || f.isFaculty || f.isIndustry,
+  'my-class': f => f.isAdvisor,
   classes: f => f.isAdmin || f.isHOD,
   departments: f => f.isAdmin,
   'industry-approvals': f => f.isAdmin || f.isHOD,
@@ -75,10 +120,11 @@ const VIEW_PERMISSION_RULES: Record<string, (flags: RoleFlags) => boolean> = {
  * Determine whether the given user is authorized to render a frontend view.
  */
 export function canAccessView(user: User | null | undefined, view: string): boolean {
-  if (view === 'public-portfolio') return true;
+  const canonicalView = canonicalizeViewId(view);
+  if (canonicalView === 'public-portfolio') return true;
   if (!user) return false;
   const flags = getRoleFlags(user);
-  const check = VIEW_PERMISSION_RULES[view];
+  const check = VIEW_PERMISSION_RULES[canonicalView];
   if (!check) return !flags.isIndustry;
   return check(flags);
 }

@@ -2,7 +2,7 @@ import React, { Suspense, useEffect } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { ViewLoadingFallback } from '../components/common/ViewLoadingFallback';
 import { lazyWithRetry } from '../components/common/helpers';
-import { canAccessView, getDefaultViewForUser } from '../lib/rbac';
+import { canAccessView, canonicalizeViewId, getDefaultViewForUser } from '../lib/rbac';
 
 // Modular Feature Views
 import { DashboardView } from './dashboard/DashboardView';
@@ -30,20 +30,26 @@ const InstitutionalSkillHeatmapView = lazyWithRetry(() => import('./analytics/In
 const IndustryPortalView = lazyWithRetry(() => import('./industry/IndustryPortalView'));
 
 export function ViewRouter({ app }: { app: any }) {
-  const isFooterRoute = app.view === 'privacy' || app.view === 'terms' || app.view === 'support';
+  const canonicalView = canonicalizeViewId(app.view);
+  const isFooterRoute = canonicalView === 'privacy' || canonicalView === 'terms' || canonicalView === 'support';
   const hasViewAccess = isFooterRoute || canAccessView(app.user, app.view);
+  const isSilentIndustryRedirect = Boolean(app.user && canonicalView === 'dashboard' && app.isIndustry);
 
   useEffect(() => {
-    if (isFooterRoute && app.footerModal !== app.view.toUpperCase()) {
-      app.setFooterModal(app.view.toUpperCase());
+    if (isFooterRoute && app.footerModal !== canonicalView.toUpperCase()) {
+      app.setFooterModal(canonicalView.toUpperCase());
     }
-  }, [isFooterRoute, app.view, app.footerModal, app]);
+  }, [isFooterRoute, canonicalView, app.footerModal, app]);
 
   useEffect(() => {
     if (app.user && !hasViewAccess) {
       app.setView(getDefaultViewForUser(app.user));
     }
   }, [app.user, hasViewAccess, app]);
+
+  if (isSilentIndustryRedirect) {
+    return null;
+  }
 
   if (app.user && !hasViewAccess) {
     return (
@@ -68,29 +74,44 @@ export function ViewRouter({ app }: { app: any }) {
     );
   }
 
-  switch (app.view) {
-    case 'dashboard':
+  const renderHomeView = () => {
+    if (app.isIndustry) {
       return (
-        <DashboardView
+        <IndustryPortalView
           user={app.user}
           token={app.token}
-          departments={app.departments}
-          classes={app.classes}
-          users={app.users}
-          tasks={app.tasks}
-          submissions={app.submissions}
-          hodStats={app.hodStats}
-          advisorStats={app.advisorStats}
-          coordinatorStats={app.coordinatorStats}
-          studentStats={app.studentStats}
-          myClass={app.myClass}
-          pendingIndustryList={app.pendingIndustryList}
-          myLeetcodeProgress={app.myLeetcodeProgress}
-          setView={app.setView}
-          onOpenTelegramModal={() => app.setShowTelegramLinkModal(true)}
+          activeTab="dashboard"
+          onTabChange={(tab) => app.setView(tab === 'dashboard' ? 'industry-dashboard' : `industry-${tab}`)}
           addToast={app.addToast}
         />
       );
+    }
+    return (
+      <DashboardView
+        user={app.user}
+        token={app.token}
+        departments={app.departments}
+        classes={app.classes}
+        users={app.users}
+        tasks={app.tasks}
+        submissions={app.submissions}
+        hodStats={app.hodStats}
+        advisorStats={app.advisorStats}
+        coordinatorStats={app.coordinatorStats}
+        studentStats={app.studentStats}
+        myClass={app.myClass}
+        pendingIndustryList={app.pendingIndustryList}
+        myLeetcodeProgress={app.myLeetcodeProgress}
+        setView={app.setView}
+        onOpenTelegramModal={() => app.setShowTelegramLinkModal(true)}
+        addToast={app.addToast}
+      />
+    );
+  };
+
+  switch (canonicalView) {
+    case 'dashboard':
+      return renderHomeView();
     case 'tasks':
       return (
         <TasksView
@@ -312,29 +333,8 @@ export function ViewRouter({ app }: { app: any }) {
       return <InstitutionalSkillHeatmapView user={app.user} token={app.token} />;
     case 'privacy':
     case 'terms':
-    case 'support': {
-      return (
-        <DashboardView
-          user={app.user}
-          token={app.token}
-          departments={app.departments}
-          classes={app.classes}
-          users={app.users}
-          tasks={app.tasks}
-          submissions={app.submissions}
-          hodStats={app.hodStats}
-          advisorStats={app.advisorStats}
-          coordinatorStats={app.coordinatorStats}
-          studentStats={app.studentStats}
-          myClass={app.myClass}
-          pendingIndustryList={app.pendingIndustryList}
-          myLeetcodeProgress={app.myLeetcodeProgress}
-          setView={app.setView}
-          onOpenTelegramModal={() => app.setShowTelegramLinkModal(true)}
-          addToast={app.addToast}
-        />
-      );
-    }
+    case 'support':
+      return renderHomeView();
     case 'industry-portal':
     case 'industry-dashboard':
     case 'industry-postings':
@@ -356,26 +356,6 @@ export function ViewRouter({ app }: { app: any }) {
       );
     }
     default:
-      return (
-        <DashboardView
-          user={app.user}
-          token={app.token}
-          departments={app.departments}
-          classes={app.classes}
-          users={app.users}
-          tasks={app.tasks}
-          submissions={app.submissions}
-          hodStats={app.hodStats}
-          advisorStats={app.advisorStats}
-          coordinatorStats={app.coordinatorStats}
-          studentStats={app.studentStats}
-          myClass={app.myClass}
-          pendingIndustryList={app.pendingIndustryList}
-          myLeetcodeProgress={app.myLeetcodeProgress}
-          setView={app.setView}
-          onOpenTelegramModal={() => app.setShowTelegramLinkModal(true)}
-          addToast={app.addToast}
-        />
-      );
+      return renderHomeView();
   }
 }

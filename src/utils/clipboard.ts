@@ -1,8 +1,23 @@
 /**
- * Safe cross-platform clipboard copy with legacy execCommand fallback for Android TWA/WebViews.
+ * Safe cross-platform clipboard copy prioritizing Android ClipboardManager in Capacitor APK,
+ * followed by Web Clipboard API and execCommand fallback.
  */
 export async function copyToClipboardSafe(text: string): Promise<boolean> {
   if (!text) return false;
+
+  try {
+    const nativeBridge = (window as unknown as {
+      ITVaultNativeChrome?: { copyText?: (val: string) => boolean };
+    }).ITVaultNativeChrome;
+    if (nativeBridge && typeof nativeBridge.copyText === 'function') {
+      if (nativeBridge.copyText(text)) {
+        return true;
+      }
+    }
+  } catch {
+    // Fall through to browser clipboard APIs
+  }
+
   try {
     if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
@@ -25,8 +40,29 @@ export async function copyToClipboardSafe(text: string): Promise<boolean> {
     textarea.setSelectionRange(0, text.length);
     const copied = document.execCommand('copy');
     document.body.removeChild(textarea);
+    if (!copied) {
+      notifyClipboardBlockedIfNative();
+    }
     return copied;
   } catch {
+    notifyClipboardBlockedIfNative();
     return false;
   }
+}
+
+function notifyClipboardBlockedIfNative(): void {
+  if (typeof window === 'undefined') return;
+  const hasNativeBridge = Boolean(
+    (window as unknown as { ITVaultNativeChrome?: unknown }).ITVaultNativeChrome
+  );
+  if (!hasNativeBridge) return;
+  window.dispatchEvent(
+    new CustomEvent('itvault-open-permissions-modal', {
+      detail: {
+        requiredPermission: 'clipboard',
+        reason:
+          'Clipboard copy was blocked by your device security settings. Open App Settings & Permissions to inspect access.',
+      },
+    })
+  );
 }

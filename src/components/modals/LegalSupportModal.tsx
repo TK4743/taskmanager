@@ -194,6 +194,20 @@ export const LegalSupportModal: React.FC<LegalSupportModalProps> = ({
                     Role-Based Access Control (RBAC) ensures Class Advisors can only inspect students belonging to their assigned class, HODs can monitor department-wide cohorts, and verified Industry HR recruiters can only review approved candidate profiles.
                   </p>
                 </div>
+
+                <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs text-zinc-600 dark:text-zinc-400">
+                    Public Privacy Policy URL (Google Play / Store Review):
+                  </div>
+                  <a
+                    href="https://it-taskmanager.vercel.app/privacy-policy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
+                  >
+                    it-taskmanager.vercel.app/privacy-policy <ExternalLink size={12} />
+                  </a>
+                </div>
               </div>
             )}
 

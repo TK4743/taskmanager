@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { API_URL } from '../../config';
 import { cn } from '../../lib/utils';
+import { getDefaultViewForUser } from '../../lib/rbac';
 import {
   downloadStudentPlacementScorecardPdf,
   downloadCohortPlacementReportPdf
@@ -350,7 +351,7 @@ export const PlacementReadinessView: React.FC<PlacementReadinessViewProps> = ({
             {setView && (
               <button
                 type="button"
-                onClick={() => setView('dashboard')}
+                onClick={() => setView(getDefaultViewForUser(user))}
                 className="p-2.5 bg-white hover:bg-zinc-50 border border-zinc-200 text-zinc-700 rounded-xl transition shadow-2xs cursor-pointer flex items-center gap-1.5 text-xs font-bold"
                 title="Back to Main Dashboard"
               >

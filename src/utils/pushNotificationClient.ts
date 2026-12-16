@@ -1,4 +1,5 @@
 // Client-side Web Push Notification Manager for PWA / Mobile / Desktop
+import { isNativeCapacitorApp } from './capacitorDetect';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -18,6 +19,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 export function isPushSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
+    !isNativeCapacitorApp() &&
     'serviceWorker' in navigator &&
     'PushManager' in window &&
     'Notification' in window

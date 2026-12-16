@@ -89,8 +89,8 @@ try {
   assert(!rbac.canAccessView(hod, 'departments') && rbac.canAccessView(hod, 'industry-approvals'), 'HOD can access industry-approvals but blocked from departments');
   assert(rbac.canAccessView(admin, 'departments') && rbac.canAccessView(admin, 'classes'), 'SUPREME_ADMIN can access departments & classes');
 
-  assert(rbac.canAccessView(indGuest, 'industry-dashboard') && rbac.canAccessView(indGuest, 'industry-reports'), 'INDUSTRY_GUEST can access industry portal views');
-  assert(!rbac.canAccessView(indGuest, 'tasks') && !rbac.canAccessView(indGuest, 'verifications') && !rbac.canAccessView(indGuest, 'users'), 'INDUSTRY_GUEST blocked from academic views');
+  assert(rbac.canAccessView(indGuest, 'industry-dashboard') && rbac.canAccessView(indGuest, 'industry-reports') && rbac.canAccessView(indGuest, 'users'), 'INDUSTRY_GUEST can access industry portal & candidate pool');
+  assert(!rbac.canAccessView(indGuest, 'tasks') && !rbac.canAccessView(indGuest, 'verifications') && !rbac.canAccessView(indGuest, 'departments') && !rbac.canAccessView(indGuest, 'placement-readiness'), 'INDUSTRY_GUEST blocked from academic & admin views');
   assert(rbac.canAccessView(null, 'public-portfolio') && !rbac.canAccessView(null, 'dashboard'), 'Anonymous allowed public-portfolio only');
 
   assert(routing.parseRouteFromPath('/codingprogress/github').codingPlatformTab === 'GITHUB', 'parseRouteFromPath parses github tab');
@@ -815,30 +815,31 @@ try {
   );
 
   const assetLinks = JSON.parse(fs.readFileSync(path.resolve('public/.well-known/assetlinks.json'), 'utf8'));
-  const twaManifest = JSON.parse(fs.readFileSync(path.resolve('android-twa/twa-manifest.json'), 'utf8'));
+  const capConfigSrc = fs.readFileSync(path.resolve('capacitor.config.ts'), 'utf8');
   const firstEntry = Array.isArray(assetLinks) ? assetLinks[0] : null;
   const assetSha = firstEntry?.target?.sha256_cert_fingerprints?.[0] || '';
-  const twaSha = twaManifest?.fingerprints?.[0]?.value || '';
   assert(
     Boolean(firstEntry) &&
     Array.isArray(firstEntry.relation) &&
     firstEntry.relation.includes('delegate_permission/common.handle_all_urls') &&
     firstEntry.target?.namespace === 'android_app' &&
     firstEntry.target?.package_name === 'com.vsbec.itvault' &&
-    /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(assetSha) &&
-    assetSha === twaSha,
-    'public/.well-known/assetlinks.json matches twa-manifest.json package_name and release SHA-256 fingerprint'
+    /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(assetSha),
+    'public/.well-known/assetlinks.json declares valid com.vsbec.itvault release SHA-256 fingerprint'
   );
 
-  const gradleSrc = fs.readFileSync(path.resolve('android-twa/app/build.gradle'), 'utf8');
+  const gradleSrc = fs.readFileSync(path.resolve('android/app/build.gradle'), 'utf8');
+  const variablesGradleSrc = fs.readFileSync(path.resolve('android/variables.gradle'), 'utf8');
   assert(
-    twaManifest.packageId === 'com.vsbec.itvault' &&
-    twaManifest.host === 'it-taskmanager.vercel.app' &&
-    twaManifest.webManifestUrl === 'https://it-taskmanager.vercel.app/manifest.json' &&
-    /applicationId\s+['"]com\.vsbec\.itvault['"]/.test(gradleSrc) &&
-    /resValue\s+["']string["'],\s*["']webManifestUrl["'],\s*['"]https:\/\/it-taskmanager\.vercel\.app\/manifest\.json['"]/.test(gradleSrc) &&
-    !/(localhost|127\.0\.0\.1)/i.test(gradleSrc),
-    'android-twa build.gradle & twa-manifest.json point strictly to production HTTPS URLs with zero localhost refs'
+    /appId:\s*'com\.vsbec\.itvault'/.test(capConfigSrc) &&
+    /webDir:\s*'dist'/.test(capConfigSrc) &&
+    !/server\s*:\s*\{[\s\S]*?\burl\s*:/.test(capConfigSrc) &&
+    /applicationId\s+["']com\.vsbec\.itvault["']/.test(gradleSrc) &&
+    /versionCode\s+1\b/.test(gradleSrc) &&
+    /versionName\s+["']1\.0\.0["']/.test(gradleSrc) &&
+    /compileSdkVersion\s*=\s*35/.test(variablesGradleSrc) &&
+    /targetSdkVersion\s*=\s*35/.test(variablesGradleSrc),
+    'Capacitor config & android build.gradle bundle standalone dist assets for com.vsbec.itvault (v1.0.0 / code 1)'
   );
 
   const appTsxSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
@@ -854,22 +855,24 @@ try {
     /<LegalSupportModal\b/.test(unauthSlice) &&
     /express\.static\([\s\S]*?dotfiles:\s*['"]allow['"]/.test(serverSrc) &&
     hasAssetlinksHeader &&
+    /android\/app\/build\//.test(gitignoreSrc) &&
+    /android\/app\/src\/main\/assets\/public\//.test(gitignoreSrc) &&
     /\*\.apk/.test(gitignoreSrc) &&
     /\*\.aab/.test(gitignoreSrc) &&
     /\*\.keystore/.test(gitignoreSrc) &&
     /dist-apk\//.test(gitignoreSrc),
-    'Public legal routes, .well-known dotfile serving (Express + Vercel), and APK/keystore .gitignore guards are active'
+    'Public legal routes, .well-known dotfile serving (Express + Vercel), and Capacitor/APK/keystore .gitignore guards are active'
   );
 
-  const apkArtifact = path.resolve('dist-apk/IT-Vault-v1.0.1-release.apk');
-  const aabArtifact = path.resolve('dist-apk/IT-Vault-v1.0.1-release.aab');
+  const apkArtifact = path.resolve('dist-apk/IT-Vault-v1.0.0-release.apk');
+  const aabArtifact = path.resolve('dist-apk/IT-Vault-v1.0.0-release.aab');
   if (fs.existsSync(apkArtifact) && fs.existsSync(aabArtifact)) {
     const apkBuf = fs.readFileSync(apkArtifact);
     const aabBuf = fs.readFileSync(aabArtifact);
     assert(
       apkBuf.length > 500000 && apkBuf[0] === 0x50 && apkBuf[1] === 0x4b &&
       aabBuf.length > 500000 && aabBuf[0] === 0x50 && aabBuf[1] === 0x4b,
-      'Local release APK & AAB build artifacts exist and carry valid ZIP/APK binary headers'
+      'Local standalone release APK & AAB build artifacts exist and carry valid ZIP/APK binary headers'
     );
   }
 } catch (err) {
@@ -1031,37 +1034,29 @@ try {
       'External third-party URLs pass through unmodified and caller-aborted requests do not retry'
     );
 
-    // Codebase wiring: main.tsx, sw.js, server.ts, android-twa
+    // Codebase wiring: main.tsx, sw.js, server.ts, Capacitor native load balancer
     const mainTsxSrc = fs.readFileSync(path.resolve('src/main.tsx'), 'utf8');
     const swJsSrc = fs.readFileSync(path.resolve('public/sw.js'), 'utf8');
     const serverSrc = fs.readFileSync(path.resolve('server.ts'), 'utf8');
-    const twaManifest = JSON.parse(fs.readFileSync(path.resolve('android-twa/twa-manifest.json'), 'utf8'));
-    const stringsXml = fs.readFileSync(path.resolve('android-twa/app/src/main/res/values/strings.xml'), 'utf8');
-    const androidManifest = fs.readFileSync(path.resolve('android-twa/app/src/main/AndroidManifest.xml'), 'utf8');
-    const launcherJava = fs.readFileSync(path.resolve('android-twa/app/src/main/java/com/vsbec/itvault/LauncherActivity.java'), 'utf8');
+    const lbSrc = fs.readFileSync(path.resolve('src/utils/apiLoadBalancer.ts'), 'utf8');
 
     assert(
       /installApiLoadBalancer\(\)/.test(mainTsxSrc) &&
+      /installNativeAppBridge\(\)/.test(mainTsxSrc) &&
       /fetchApiWithFailover/.test(swJsSrc) &&
       /taskmanagervsbec\.vercel\.app/.test(swJsSrc) &&
       /'https:\/\/taskmanagervsbec\.vercel\.app'/.test(serverSrc) &&
+      /https:\/\/localhost/.test(serverSrc) &&
       /X-Served-By-Node/.test(serverSrc) &&
       /maxAge:\s*86400/.test(serverSrc),
       'Frontend main.tsx, Service Worker sw.js, and server.ts CORS/node telemetry are wired for 2-node load balancing'
     );
 
     assert(
-      Array.isArray(twaManifest.additionalTrustedOrigins) &&
-      twaManifest.additionalTrustedOrigins.includes('taskmanagervsbec.vercel.app') &&
-      twaManifest.appVersionCode >= 3 &&
-      /additional_trusted_origins/.test(stringsXml) &&
-      /https:\/\/taskmanagervsbec\.vercel\.app/.test(stringsXml) &&
-      /ADDITIONAL_TRUSTED_ORIGINS/.test(androidManifest) &&
-      /android:host="taskmanagervsbec\.vercel\.app"/.test(androidManifest) &&
-      /PRODUCTION_NODES/.test(launcherJava) &&
-      /probeNodesInBackground/.test(launcherJava) &&
-      /selectHealthyNodeIndex/.test(launcherJava),
-      'Android TWA APK configures dual trusted origins (assetStatements + ADDITIONAL_TRUSTED_ORIGINS) and native launch load balancing'
+      lbMod.shouldEnableLoadBalancer('localhost', false, false) === false &&
+      lbMod.shouldEnableLoadBalancer('localhost', false, true) === true &&
+      /isNativeCapacitorApp/.test(lbSrc),
+      'Load balancer activates inside standalone Capacitor APK (localhost) while remaining disabled on local dev servers'
     );
   } catch (err) {
     console.error('  [ERROR] Group 10 failed:', err);
@@ -1095,7 +1090,7 @@ try {
     const rbacMod = { exports: {} };
     const rbacFn = new Function('exports', 'require', 'module', rbacBundle.outputFiles[0].text);
     rbacFn(rbacMod.exports, require, rbacMod);
-    const { canAccessView } = rbacMod.exports;
+    const { canAccessView, canonicalizeViewId } = rbacMod.exports;
 
     const roleSamples = [
       { name: 'STUDENT', user: { id: 'u1', role: 'STUDENT', is_coordinator: false, full_name: 'Stu' } },
@@ -1104,8 +1099,23 @@ try {
       { name: 'FACULTY', user: { id: 'u4', role: 'FACULTY', full_name: 'Fac' } },
       { name: 'HOD', user: { id: 'u5', role: 'HOD', full_name: 'Hod' } },
       { name: 'SUPREME_ADMIN', user: { id: 'u6', role: 'SUPREME_ADMIN', full_name: 'Adm' } },
+      { name: 'FACULTY_STAFF', user: { id: 'u8', role: 'STAFF', full_name: 'Staff' } },
       { name: 'INDUSTRY', user: { id: 'u7', role: 'INDUSTRY', full_name: 'HR' } },
+      { name: 'INDUSTRY_GUEST', user: { id: 'u9', role: 'INDUSTRY_GUEST', full_name: 'GuestHR' } },
     ];
+
+    const routingBundle = esbuild.buildSync({
+      entryPoints: [path.resolve('src/lib/routing.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      write: false,
+    });
+    const routeMod = { exports: {} };
+    const routeFn = new Function('exports', 'require', 'module', routingBundle.outputFiles[0].text);
+    routeFn(routeMod.exports, require, routeMod);
+    const { parseRouteFromPath, getPathFromState } = routeMod.exports;
+    const viewRouterSrc = fs.readFileSync(path.resolve('src/modules/ViewRouter.tsx'), 'utf8');
 
     let allRolesValid = true;
     for (const sample of roleSamples) {
@@ -1120,14 +1130,16 @@ try {
         plan.primaryItems.length !== 5 ||
         !plan.primaryItems[4].isMore ||
         uniqueViews.size !== allViews.length ||
-        allViews.some((v) => !canAccessView(sample.user, v))
+        allViews.some((v) => !canAccessView(sample.user, v)) ||
+        allViews.some((v) => !viewRouterSrc.includes(`case '${v}':`)) ||
+        allViews.some((v) => parseRouteFromPath(getPathFromState(v, 'LEETCODE', null)).view !== v)
       ) {
         allRolesValid = false;
       }
     }
     assert(
       allRolesValid,
-      'buildMobileNavigationPlan generates 5 unique primary slots + authorized secondary modules across all 7 roles'
+      'All 9 role variants have 5 unique dock slots, ViewRouter cases, RBAC & exact URL route round-trips'
     );
 
     const coordPlan = buildMobileNavigationPlan(roleSamples[1].user);
@@ -1136,6 +1148,10 @@ try {
     const hodViews = [...hodPlan.primaryItems, ...hodPlan.secondaryModules].map((i) => i.view);
     const adminPlan = buildMobileNavigationPlan(roleSamples[5].user, { pendingVerificationCount: 5, pendingIndustryCount: 3 });
     const adminViews = [...adminPlan.primaryItems, ...adminPlan.secondaryModules].map((i) => i.view);
+    const facultyPlan = buildMobileNavigationPlan(roleSamples[6].user);
+    const facultyViews = [...facultyPlan.primaryItems, ...facultyPlan.secondaryModules].map((i) => i.view);
+    const guestPlan = buildMobileNavigationPlan(roleSamples[8].user);
+    const guestViews = [...guestPlan.primaryItems, ...guestPlan.secondaryModules].map((i) => i.view);
 
     assert(
       !coordViews.includes('institutional-skill-heatmap') &&
@@ -1144,8 +1160,21 @@ try {
       hodPlan.hiddenBadgeCount === 3 &&
       adminViews.includes('skill-assessment') &&
       adminViews.includes('leetcode-targets') &&
-      adminPlan.hiddenBadgeCount === 3,
-      'Coordinator excludes heatmap; HOD/Admin include Skill Assessment & Options aggregates hidden pending badges'
+      adminPlan.hiddenBadgeCount === 3 &&
+      facultyViews.includes('institutional-skill-heatmap') &&
+      !facultyViews.includes('placement-readiness') &&
+      !guestViews.includes('placement-readiness') &&
+      canonicalizeViewId('industry-portal') === 'industry-dashboard' &&
+      canAccessView(roleSamples[7].user, 'industry-portal') &&
+      !canAccessView(roleSamples[0].user, 'coding-tests') === false &&
+      canAccessView(roleSamples[0].user, 'coding-tests') &&
+      !canAccessView(roleSamples[5].user, 'coding-tests') &&
+      !canAccessView(roleSamples[3].user, 'skill-assessment') &&
+      !canAccessView(roleSamples[3].user, 'placement-readiness') &&
+      !canAccessView(roleSamples[8].user, 'placement-readiness') &&
+      !canAccessView(roleSamples[4].user, 'skill-gap-analyzer') &&
+      !canAccessView(roleSamples[1].user, 'my-class'),
+      'Role-scoped menus & canonicalized RBAC prevent dead-ends across all 9 role variants and route aliases'
     );
 
     assert(
@@ -1159,13 +1188,20 @@ try {
     const deviceCheckSrc = fs.readFileSync(path.resolve('src/lib/deviceCheck.ts'), 'utf8');
     const skillAssSrc = fs.readFileSync(path.resolve('src/modules/assessments/SkillAssessmentView.tsx'), 'utf8');
     const codingAssSrc = fs.readFileSync(path.resolve('src/modules/assessments/StudentCodingAssessmentView.tsx'), 'utf8');
+    const studentNavPlan = buildMobileNavigationPlan(roleSamples[0].user);
+    const studentCodingItem = studentNavPlan.secondaryModules.find((i) => i.view === 'student-coding-assessments');
+    const studentSkillItem = studentNavPlan.secondaryModules.find((i) => i.view === 'skill-assessment');
     assert(
       /mobileUARegex/.test(deviceCheckSrc) &&
       /checkIsMobileOrTablet/.test(skillAssSrc) &&
       /showMobileProhibitedModal/.test(skillAssSrc) &&
+      /Assessments Cannot Be Taken on Mobile/.test(skillAssSrc) &&
       /checkIsMobileOrTablet/.test(codingAssSrc) &&
-      /showMobileProhibitedModal/.test(codingAssSrc),
-      'Mobile assessment test-taking stays strictly locked to Laptop/Desktop'
+      /showMobileProhibitedModal/.test(codingAssSrc) &&
+      /Coding Assessments Cannot Be Taken on Mobile/.test(codingAssSrc) &&
+      studentCodingItem?.tag === 'Laptop Only' &&
+      studentSkillItem?.tag === 'Laptop Only',
+      'Mobile assessment test-taking stays strictly locked to Laptop/Desktop with clear mobile warnings'
     );
 
     const mobileNavSrc = fs.readFileSync(path.resolve('src/components/layout/MobileBottomNav.tsx'), 'utf8');
@@ -1174,10 +1210,14 @@ try {
     const placementSrc = fs.readFileSync(path.resolve('src/modules/placement/PlacementReadinessView.tsx'), 'utf8');
     const codingProgSrc = fs.readFileSync(path.resolve('src/modules/coding/CodingProgressView.tsx'), 'utf8');
     const clipboardSrc = fs.readFileSync(path.resolve('src/utils/clipboard.ts'), 'utf8');
+    const useAppDataSrc2 = fs.readFileSync(path.resolve('src/hooks/useAppData.ts'), 'utf8');
 
     assert(
       /grid-cols-2/.test(mobileNavSrc) &&
       /popstate/.test(mobileNavSrc) &&
+      /dismissOptionsSheet/.test(mobileNavSrc) &&
+      /commitOptionsAction/.test(mobileNavSrc) &&
+      /vsbecOptionsOpen/.test(useAppDataSrc2) &&
       /onOpenLegalModal/.test(mobileNavSrc) &&
       /dark:bg-\[#121217\]/.test(sidebarSrc) &&
       /md:hidden/.test(skillAssSrc) &&
@@ -1185,10 +1225,148 @@ try {
       /md:hidden/.test(placementSrc) &&
       /md:hidden/.test(codingProgSrc) &&
       /copyToClipboardSafe/.test(clipboardSrc),
-      'Mobile Options 2-col grid, Android back handler, dark drawer, wide table cards & safe clipboard are wired'
+      'Mobile Options 2-col grid, race-free history transition, dark drawer, wide table cards & safe clipboard are wired'
     );
   } catch (err) {
     console.error('  [ERROR] Group 11 failed:', err);
+    testsFailed++;
+  }
+
+  // ── TEST GROUP 12: Independent Capacitor Android App (Zero Chrome/TWA) ──
+  console.log('\n--- Test Group 12: Independent Capacitor Android App (Zero Chrome/TWA) ---');
+  try {
+    const mainActivityJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/vsbec/itvault/MainActivity.java'), 'utf8');
+    const androidGradle = fs.readFileSync(path.resolve('android/app/build.gradle'), 'utf8');
+    const androidManifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf8');
+    const nativeRuntimeSrc = fs.readFileSync(path.resolve('src/utils/nativeRuntime.ts'), 'utf8');
+    const pushClientSrc = fs.readFileSync(path.resolve('src/utils/pushNotificationClient.ts'), 'utf8');
+    const settingsSrc = fs.readFileSync(path.resolve('src/modules/settings/SettingsView.tsx'), 'utf8');
+    const useAppDataSrc = fs.readFileSync(path.resolve('src/hooks/useAppData.ts'), 'utf8');
+    const tasksViewSrc = fs.readFileSync(path.resolve('src/modules/tasks/TasksView.tsx'), 'utf8');
+    const portfolioSrc = fs.readFileSync(path.resolve('src/modules/portfolio/PublicStudentPortfolioView.tsx'), 'utf8');
+
+    assert(
+      !fs.existsSync(path.resolve('android-twa')) &&
+      /extends\s+BridgeActivity/.test(mainActivityJava) &&
+      !/androidbrowserhelper|TrustedWebActivity|customtabs\.trusted/i.test(androidManifest + androidGradle + mainActivityJava),
+      'Legacy TWA/Chrome wrapper removed; Android app boots independently via Capacitor BridgeActivity'
+    );
+
+    assert(
+      fs.existsSync(path.resolve('android/app/src/main/assets/public/index.html')),
+      'Compiled React frontend (assets/public/index.html) is bundled directly inside the Android project'
+    );
+
+    assert(
+      /getPublicWebOrigin/.test(nativeRuntimeSrc) &&
+      /saveOrShareBlobNative/.test(nativeRuntimeSrc) &&
+      /StatusBar\.setOverlaysWebView/.test(nativeRuntimeSrc) &&
+      /backButton/.test(nativeRuntimeSrc) &&
+      !/window\.location\.origin/.test(useAppDataSrc) &&
+      !/window\.location\.origin/.test(tasksViewSrc) &&
+      !/window\.location\.origin/.test(portfolioSrc),
+      'Native runtime bridges Blob downloads, hardware Back, StatusBar & rewrites share URLs away from localhost'
+    );
+
+    assert(
+      /isNativeCapacitorApp/.test(pushClientSrc) &&
+      /!isNativeCapacitorApp\(\)\s*&&\s*'serviceWorker'\s+in\s+navigator/.test(settingsSrc) &&
+      /adjustResize/.test(androidManifest),
+      'Web Service Worker is skipped inside native APK without Settings hang and soft keyboard uses adjustResize'
+    );
+
+    const mainActivitySrc = fs.readFileSync(
+      path.resolve('android/app/src/main/java/com/vsbec/itvault/MainActivity.java'),
+      'utf8'
+    );
+    const clipboardSrc = fs.readFileSync(path.resolve('src/utils/clipboard.ts'), 'utf8');
+    const nativePermModalSrc = fs.readFileSync(
+      path.resolve('src/components/modals/NativePermissionsModal.tsx'),
+      'utf8'
+    );
+    const appTsxSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+    const mobileBottomNavSrc = fs.readFileSync(
+      path.resolve('src/components/layout/MobileBottomNav.tsx'),
+      'utf8'
+    );
+
+    assert(
+      /POST_NOTIFICATIONS/.test(androidManifest) &&
+      /READ_MEDIA_IMAGES/.test(androidManifest) &&
+      /READ_EXTERNAL_STORAGE/.test(androidManifest) &&
+      /CAMERA/.test(androidManifest) &&
+      /<queries>/.test(androidManifest),
+      'AndroidManifest declares Storage/Media, Camera, Notification permissions and File/Camera <queries>'
+    );
+
+    assert(
+      /ClipboardManager/.test(mainActivitySrc) &&
+      /copyText/.test(mainActivitySrc) &&
+      /requestAllRequiredPermissions/.test(mainActivitySrc) &&
+      /getPermissionsStatusJson/.test(mainActivitySrc) &&
+      /openAppSettings/.test(mainActivitySrc) &&
+      /showLocalNotification/.test(mainActivitySrc) &&
+      /ITVaultNativeChrome/.test(clipboardSrc) &&
+      /copyText/.test(clipboardSrc),
+      'MainActivity exposes native ClipboardManager, runtime permission prompts, Settings launcher & local notifications'
+    );
+
+    assert(
+      /NativePermissionsModal/.test(appTsxSrc) &&
+      /itvault_apk_perm_prompted_v1/.test(appTsxSrc) &&
+      /itvault-open-permissions-modal/.test(appTsxSrc) &&
+      /onOpenPermissionsModal/.test(mobileBottomNavSrc) &&
+      /NativePermissionsSettingsCard/.test(settingsSrc) &&
+      /NativePermissionsSettingsCard/.test(nativePermModalSrc),
+      'NativePermissionsModal auto-prompts on Android APK login and is accessible via Options sheet, SettingsView & fallback events'
+    );
+
+    assert(
+      /READ_MEDIA_VISUAL_USER_SELECTED/.test(androidManifest) &&
+      /requestSinglePermission/.test(mainActivitySrc) &&
+      /storagePermanentlyDenied/.test(mainActivitySrc) &&
+      /notificationsPermanentlyDenied/.test(mainActivitySrc) &&
+      /installNativeFileInputFallbackBridge/.test(nativeRuntimeSrc) &&
+      /openNativePermissionFallbackModal/.test(nativeRuntimeSrc) &&
+      /notifyClipboardBlockedIfNative/.test(clipboardSrc) &&
+      /anyPermanentlyDenied/.test(nativePermModalSrc) &&
+      /Continue with Android System Picker Anyway/.test(nativePermModalSrc),
+      'Declined/permanently-denied permissions surface contextual error fallback UI, App Settings links & file-picker recovery'
+    );
+
+    const buildGradleSrc = fs.readFileSync(path.resolve('android/app/build.gradle'), 'utf8');
+    const proguardSrc = fs.readFileSync(path.resolve('android/app/proguard-rules.pro'), 'utf8');
+    const splashXmlSrc = fs.readFileSync(path.resolve('android/app/src/main/res/drawable/splash.xml'), 'utf8');
+    const vercelJsonSrc = fs.readFileSync(path.resolve('vercel.json'), 'utf8');
+    const mainTsxSrc = fs.readFileSync(path.resolve('src/main.tsx'), 'utf8');
+    const telemetrySrc = fs.readFileSync(path.resolve('src/utils/telemetry.ts'), 'utf8');
+    const netBannerSrc = fs.readFileSync(path.resolve('src/components/layout/NetworkStatusBanner.tsx'), 'utf8');
+    const serverSrc = fs.readFileSync(path.resolve('server.ts'), 'utf8');
+
+    assert(
+      /minifyEnabled\s+true/.test(buildGradleSrc) &&
+      /shrinkResources\s+true/.test(buildGradleSrc) &&
+      /resourceConfigurations/.test(buildGradleSrc) &&
+      /!sw\.js:!manifest\.json/.test(buildGradleSrc) &&
+      /@android\.webkit\.JavascriptInterface/.test(proguardSrc) &&
+      /layer-list/.test(splashXmlSrc) &&
+      fs.existsSync(path.resolve('android/app/src/main/res/drawable-nodpi/splash_crest.png')) &&
+      !fs.existsSync(path.resolve('android/app/src/main/res/drawable-port-xxxhdpi')),
+      'Android R8 shrinking, resource shrinking, JS bridge ProGuard keep rules & unified lightweight splash are active'
+    );
+
+    assert(
+      /NetworkStatusBanner/.test(appTsxSrc) &&
+      /itvault-network-state/.test(netBannerSrc) &&
+      /installClientTelemetry/.test(mainTsxSrc) &&
+      /\/api\/telemetry\/client-error/.test(telemetrySrc) &&
+      /\/api\/telemetry\/client-error/.test(serverSrc) &&
+      /\/privacy-policy/.test(serverSrc) &&
+      /\/privacy-policy/.test(vercelJsonSrc),
+      'Live Offline/Reconnect banner, client crash telemetry -> Sentry intake & crawler-ready /privacy-policy URL are wired'
+    );
+  } catch (err) {
+    console.error('  [ERROR] Group 12 failed:', err);
     testsFailed++;
   } finally {
     console.log('\n==============================================================');

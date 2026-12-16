@@ -1,3 +1,5 @@
+import { isNativeCapacitorApp } from './capacitorDetect';
+
 export const DEFAULT_PRODUCTION_NODES = Object.freeze([
   'https://it-taskmanager.vercel.app',
   'https://taskmanagervsbec.vercel.app',
@@ -54,9 +56,10 @@ export function parseApiNodes(raw?: string | readonly string[]): string[] {
 
 export function shouldEnableLoadBalancer(
   hostname?: string,
-  hasCustomEnvNodes = false
+  hasCustomEnvNodes = false,
+  isNativeApp = false
 ): boolean {
-  if (hasCustomEnvNodes) return true;
+  if (hasCustomEnvNodes || isNativeApp) return true;
   if (!hostname) return false;
   const host = hostname.toLowerCase();
   if (
@@ -381,7 +384,11 @@ export function installApiLoadBalancer(): ReturnType<typeof createApiLoadBalance
 
   const rawEnvNodes = (import.meta as any)?.env?.VITE_API_NODES as string | undefined;
   const hasCustomNodes = Boolean(rawEnvNodes && rawEnvNodes.trim().length > 0);
-  const enabled = shouldEnableLoadBalancer(window.location.hostname, hasCustomNodes);
+  const enabled = shouldEnableLoadBalancer(
+    window.location.hostname,
+    hasCustomNodes,
+    isNativeCapacitorApp()
+  );
 
   if (!enabled) {
     return null;

@@ -16,6 +16,7 @@ import { Table, THead, TBody, TR, TH, TD } from '../../components/ui/Table';
 import { getCloudinaryThumbnail } from '../../components/common/helpers';
 import { FloatingModal } from '../../components/modals/FloatingModal';
 import { API_URL } from '../../config';
+import { copyToClipboardSafe } from '../../utils/clipboard';
 import { cn } from '../../lib/utils';
 import type { Submission, Task, Class, Department, User, ToastType, TeamSubmission } from '../../types';
 import {
@@ -713,7 +714,7 @@ export function VerificationsView({
                                             type="button"
                                             onClick={(e) => {
                                               e.stopPropagation();
-                                              navigator.clipboard.writeText(sub.original_filename!);
+                                              void copyToClipboardSafe(sub.original_filename!);
                                               addToast('Filename copied to clipboard', 'info');
                                             }}
                                             className="text-zinc-400 hover:text-zinc-700 p-0.5 rounded transition-colors"
@@ -928,7 +929,7 @@ export function VerificationsView({
                                             <button
                                               type="button"
                                               onClick={() => {
-                                                navigator.clipboard.writeText(val);
+                                                void copyToClipboardSafe(val);
                                                 addToast('Copied to clipboard', 'info');
                                               }}
                                               className="p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 shrink-0"
@@ -1248,7 +1249,7 @@ export function VerificationsView({
                                               <button
                                                 type="button"
                                                 onClick={() => {
-                                                  navigator.clipboard.writeText(val);
+                                                  void copyToClipboardSafe(val);
                                                   addToast('Copied to clipboard', 'info');
                                                 }}
                                                 className="p-1 text-zinc-400 hover:text-zinc-700 rounded hover:bg-zinc-100 transition-colors"
@@ -1324,7 +1325,7 @@ export function VerificationsView({
                                                       type="button"
                                                       onClick={(e) => {
                                                         e.stopPropagation();
-                                                        navigator.clipboard.writeText(display.originalFilename!);
+                                                        void copyToClipboardSafe(display.originalFilename!);
                                                         addToast('Filename copied to clipboard', 'info');
                                                       }}
                                                       className="text-zinc-400 hover:text-zinc-700 p-0.5 rounded transition-colors"

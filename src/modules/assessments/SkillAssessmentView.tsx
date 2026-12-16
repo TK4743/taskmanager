@@ -1416,6 +1416,20 @@ export const SkillAssessmentView: React.FC<SkillAssessmentViewProps> = ({ user, 
           </div>
         </div>
 
+        {isMobileDevice && !isLockdownActive && (
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/70 flex items-start sm:items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
+              <Laptop size={18} />
+            </div>
+            <div className="text-xs text-rose-900 dark:text-rose-200 leading-snug">
+              <span className="font-black block">Assessments Cannot Be Taken on Mobile</span>
+              <span className="font-medium text-rose-700 dark:text-rose-300">
+                Browse tracks, past results, and AI remedial guides here. Switch to a <strong>Laptop or Desktop</strong> (1024px+ with webcam) to take exams.
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* ── Active Assessment Announcements Banner ── */}
         {assignments.length > 0 && !isLockdownActive && (
           <div className="bg-gradient-to-r from-indigo-50/90 via-violet-50/70 to-sky-50/90 border border-indigo-200/80 rounded-2xl p-4 shadow-xs">
@@ -1831,9 +1845,21 @@ export const SkillAssessmentView: React.FC<SkillAssessmentViewProps> = ({ user, 
                         <button
                           type="button"
                           onClick={() => handleSelectTrack(t)}
-                          className="w-full py-2.5 px-4 bg-black hover:bg-zinc-800 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer"
+                          className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                            isMobileDevice
+                              ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
+                              : 'bg-black hover:bg-zinc-800 text-white'
+                          }`}
                         >
-                          <Play size={13} /> Launch Proctored Assessment
+                          {isMobileDevice ? (
+                            <>
+                              <Laptop size={13} /> Laptop Required (Cannot Take on Mobile)
+                            </>
+                          ) : (
+                            <>
+                              <Play size={13} /> Launch Proctored Assessment
+                            </>
+                          )}
                         </button>
                       )}
                     </div>

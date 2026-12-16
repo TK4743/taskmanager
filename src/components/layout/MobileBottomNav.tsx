@@ -49,6 +49,7 @@ export interface MobileBottomNavProps {
   onLogout: () => void;
   onOpenTelegramModal?: () => void;
   onOpenLegalModal?: (type: 'PRIVACY' | 'TERMS' | 'SUPPORT') => void;
+  onOpenPermissionsModal?: () => void;
 }
 
 const GROUP_ORDER: NavGroupId[] = ['core', 'assessments', 'management', 'account'];
@@ -113,6 +114,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   onLogout,
   onOpenTelegramModal,
   onOpenLegalModal,
+  onOpenPermissionsModal,
 }) => {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -175,7 +177,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     };
   }, [isMoreOpen]);
 
-  const closeOptionsSheet = () => {
+  // Dismiss via X button / backdrop / Escape: pop the synthetic Options history marker cleanly
+  const dismissOptionsSheet = () => {
     setIsMoreOpen(false);
     setSearchQuery('');
     if (pushedHistoryRef.current && typeof window !== 'undefined') {
@@ -183,6 +186,19 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       if (window.history.state?.vsbecOptionsOpen) {
         window.history.back();
       }
+    }
+  };
+
+  // Selecting a module, dock tab, modal or logout MUST NOT enqueue async window.history.back(),
+  // otherwise popstate fires milliseconds later and reverts useAppData back to the previous view.
+  const commitOptionsAction = (changesRoute: boolean) => {
+    pushedHistoryRef.current = false;
+    setIsMoreOpen(false);
+    setSearchQuery('');
+    if (!changesRoute && typeof window !== 'undefined' && window.history.state?.vsbecOptionsOpen) {
+      const nextState = { ...window.history.state };
+      delete nextState.vsbecOptionsOpen;
+      window.history.replaceState(nextState, '', window.location.href);
     }
   };
 
@@ -228,7 +244,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                   if (item.isMore) {
                     setIsMoreOpen(true);
                   } else if (item.view) {
-                    if (isMoreOpen) closeOptionsSheet();
+                    if (isMoreOpen) commitOptionsAction(item.view !== currentView);
                     onSelectView(item.view);
                   }
                 }}
@@ -280,7 +296,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       {/* Redesigned Categorized Mobile "Options" Menu Sheet */}
       <FloatingModal
         isOpen={isMoreOpen}
-        onClose={closeOptionsSheet}
+        onClose={dismissOptionsSheet}
         title="Options & Modules"
         description={`${getRoleDisplayName()} • Quick access launcher`}
         icon={<GraduationCap size={22} className="text-indigo-600 dark:text-indigo-400" />}
@@ -311,7 +327,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    closeOptionsSheet();
+                    commitOptionsAction(false);
                     onOpenTelegramModal();
                   }}
                   className={cn(
@@ -385,7 +401,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                           key={module.id}
                           type="button"
                           onClick={() => {
-                            closeOptionsSheet();
+                            commitOptionsAction(module.view !== currentView);
                             onSelectView(module.view);
                           }}
                           className={cn(
@@ -411,11 +427,18 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                               )}
                             </div>
 
-                            {module.badge !== undefined && (
-                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white leading-none shadow-2xs">
-                                {module.badge}
-                              </span>
-                            )}
+                            <div className="flex items-center gap-1 shrink-0">
+                              {module.tag && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 leading-none uppercase tracking-tight">
+                                  {module.tag}
+                                </span>
+                              )}
+                              {module.badge !== undefined && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white leading-none shadow-2xs">
+                                  {module.badge}
+                                </span>
+                              )}
+                            </div>
                           </div>
 
                           <div className="min-w-0">
@@ -424,7 +447,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                             </span>
                             <span
                               className={cn(
-                                'text-[10px] block truncate mt-0.5 font-medium',
+                                'text-[10px] block line-clamp-2 mt-0.5 font-medium leading-snug',
                                 isActive
                                   ? 'text-white/75 dark:text-zinc-600'
                                   : 'text-zinc-500 dark:text-zinc-400'
@@ -442,14 +465,40 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             </div>
           )}
 
-          {/* Legal Shortcuts & Logout */}
+          {/* App Permissions, Legal Shortcuts & Logout */}
           <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2.5">
+            {onOpenPermissionsModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  commitOptionsAction(false);
+                  onOpenPermissionsModal();
+                }}
+                className="w-full py-2.5 px-3 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300 text-xs font-extrabold flex items-center justify-center gap-2 hover:bg-indigo-100/70 dark:hover:bg-indigo-950/50 transition-colors cursor-pointer"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+                App Permissions &amp; Access
+              </button>
+            )}
             {onOpenLegalModal && (
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => {
-                    closeOptionsSheet();
+                    commitOptionsAction(true);
                     onOpenLegalModal('PRIVACY');
                   }}
                   className="py-2 px-2.5 rounded-xl bg-zinc-50 hover:bg-zinc-100 dark:bg-[#181820] dark:hover:bg-[#22222c] border border-zinc-200/80 dark:border-zinc-800 text-[11px] font-bold text-zinc-600 dark:text-zinc-300 flex items-center justify-center gap-1 cursor-pointer"
@@ -459,7 +508,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    closeOptionsSheet();
+                    commitOptionsAction(true);
                     onOpenLegalModal('TERMS');
                   }}
                   className="py-2 px-2.5 rounded-xl bg-zinc-50 hover:bg-zinc-100 dark:bg-[#181820] dark:hover:bg-[#22222c] border border-zinc-200/80 dark:border-zinc-800 text-[11px] font-bold text-zinc-600 dark:text-zinc-300 flex items-center justify-center gap-1 cursor-pointer"
@@ -469,7 +518,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    closeOptionsSheet();
+                    commitOptionsAction(true);
                     onOpenLegalModal('SUPPORT');
                   }}
                   className="py-2 px-2.5 rounded-xl bg-zinc-50 hover:bg-zinc-100 dark:bg-[#181820] dark:hover:bg-[#22222c] border border-zinc-200/80 dark:border-zinc-800 text-[11px] font-bold text-zinc-600 dark:text-zinc-300 flex items-center justify-center gap-1 cursor-pointer"
@@ -482,7 +531,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             <button
               type="button"
               onClick={() => {
-                closeOptionsSheet();
+                commitOptionsAction(true);
                 onLogout();
               }}
               className="w-full py-3 px-4 rounded-2xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/30 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-xs font-black transition-colors flex items-center justify-center gap-2 border border-rose-200/60 dark:border-rose-900/40 cursor-pointer"

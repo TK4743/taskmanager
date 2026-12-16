@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { API_URL } from '../config';
+import { getPublicWebOrigin } from '../utils/nativeRuntime';
+import { copyToClipboardSafe } from '../utils/clipboard';
 import { parseRouteFromPath, getPathFromState } from '../lib/routing';
 import type {
   User, Task, Submission, Department, Class, Team, TeamMember,
@@ -91,7 +93,9 @@ export function useAppData() {
     if (typeof window === 'undefined') return;
     try {
       const targetPath = getPathFromState(view, codingPlatformTab, footerModal);
-      if (window.location.pathname !== targetPath) {
+      if (window.history.state?.vsbecOptionsOpen) {
+        window.history.replaceState({}, '', targetPath);
+      } else if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath);
       }
     } catch {}
@@ -616,6 +620,9 @@ export function useAppData() {
     setToken(null);
     setUser(null);
     setView('dashboard');
+    setFooterModal(null);
+    setHighlightedTaskId(null);
+    setPublicPortfolioRegNo(null);
     setTasks([]);
     setSubmissions([]);
     setTeamSubmissions([]);
@@ -636,6 +643,13 @@ export function useAppData() {
     setAllIndustryList([]);
     setMyLeetcodeProgress(null);
   }, []);
+
+  // Refresh notices whenever entering Notice Board via Bottom Nav, Sidebar, or deep link
+  useEffect(() => {
+    if (token && view === 'notice-board') {
+      fetchNotices();
+    }
+  }, [token, view, fetchNotices]);
 
   // Notifications actions
   const markNotificationsRead = useCallback(async () => {
@@ -1160,29 +1174,25 @@ export function useAppData() {
   }, [token, addToast]);
 
   const handleShareNotice = useCallback((id: string, title?: string) => {
-    const shareUrl = `${window.location.origin}${window.location.pathname}?noticeId=${id}`;
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(shareUrl).then(() => {
+    const shareUrl = `${getPublicWebOrigin()}${window.location.pathname}?noticeId=${id}`;
+    copyToClipboardSafe(shareUrl).then((copied) => {
+      if (copied) {
         addToast('Notice link copied to clipboard!', 'success');
-      }).catch(() => {
+      } else {
         prompt('Copy Notice Link:', shareUrl);
-      });
-    } else {
-      prompt('Copy Notice Link:', shareUrl);
-    }
+      }
+    });
   }, [addToast]);
 
   const handleShareBoard = useCallback(() => {
-    const shareUrl = `${window.location.origin}${window.location.pathname}`;
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(shareUrl).then(() => {
+    const shareUrl = `${getPublicWebOrigin()}${window.location.pathname}`;
+    copyToClipboardSafe(shareUrl).then((copied) => {
+      if (copied) {
         addToast('Notice board link copied to clipboard!', 'success');
-      }).catch(() => {
+      } else {
         prompt('Copy Notice Board Link:', shareUrl);
-      });
-    } else {
-      prompt('Copy Notice Board Link:', shareUrl);
-    }
+      }
+    });
   }, [addToast]);
 
   // Telegram modal handlers

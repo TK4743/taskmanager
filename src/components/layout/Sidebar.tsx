@@ -156,12 +156,14 @@ export function Sidebar({
               active={view === 'users'}
               onClick={() => { setView('users'); setIsMobileSidebarOpen(false); }}
             />
-            <SidebarItem
-              icon={<Target size={20} className="text-cyan-500" />}
-              label="Placement Rating"
-              active={view === 'placement-readiness'}
-              onClick={() => { setView('placement-readiness'); setIsMobileSidebarOpen(false); }}
-            />
+            {user?.role === 'INDUSTRY' && FEATURE_FLAGS.placementRating && (
+              <SidebarItem
+                icon={<Target size={20} className="text-cyan-500" />}
+                label="Placement Rating"
+                active={view === 'placement-readiness'}
+                onClick={() => { setView('placement-readiness'); setIsMobileSidebarOpen(false); }}
+              />
+            )}
             <SidebarItem
               icon={<TrendingUp size={20} className="text-rose-500" />}
               label="HR Reports"
@@ -211,15 +213,17 @@ export function Sidebar({
               onClick={() => { setView('notice-board'); fetchNotices(); setIsMobileSidebarOpen(false); }}
             />
 
-            <SidebarItem
-              icon={<Sparkles size={20} className="text-purple-500" />}
-              label="Skill Assessment"
-              viewTarget="skill-assessment"
-              active={view === 'skill-assessment'}
-              onClick={() => { setView('skill-assessment'); setIsMobileSidebarOpen(false); }}
-            />
+            {(isStudent || isAdvisor || isHOD || isAdmin) && (
+              <SidebarItem
+                icon={<Sparkles size={20} className="text-purple-500" />}
+                label="Skill Assessment"
+                viewTarget="skill-assessment"
+                active={view === 'skill-assessment'}
+                onClick={() => { setView('skill-assessment'); setIsMobileSidebarOpen(false); }}
+              />
+            )}
 
-            {FEATURE_FLAGS.placementRating && (
+            {FEATURE_FLAGS.placementRating && (isStudent || isAdvisor || isHOD || isAdmin) && (
               <SidebarItem
                 icon={<Target size={20} className="text-cyan-500" />}
                 label="Placement Rating"
@@ -272,7 +276,7 @@ export function Sidebar({
               </>
             )}
 
-            {(isAdvisor || isHOD || isAdmin) && (
+            {(isAdvisor || isHOD || isAdmin || isFaculty) && (
               <SidebarItem
                 icon={<BarChart3 size={20} className="text-pink-400" />}
                 label="Skill Heatmap"
@@ -296,6 +300,12 @@ export function Sidebar({
                   label="Departments"
                   active={view === 'departments'}
                   onClick={() => { setView('departments'); setIsMobileSidebarOpen(false); }}
+                />
+                <SidebarItem
+                  icon={<Building2 size={20} className="text-violet-500" />}
+                  label="Classes & Sections"
+                  active={view === 'classes'}
+                  onClick={() => { setView('classes'); setIsMobileSidebarOpen(false); }}
                 />
                 <SidebarItem
                   icon={<Users size={20} className="text-sky-500" />}
@@ -345,6 +355,15 @@ export function Sidebar({
                   onClick={() => { setView('users'); setIsMobileSidebarOpen(false); }}
                 />
               </>
+            )}
+
+            {(isCoordinator || isFaculty) && (
+              <SidebarItem
+                icon={<Users size={20} className="text-sky-500" />}
+                label="Students"
+                active={view === 'users'}
+                onClick={() => { setView('users'); setIsMobileSidebarOpen(false); }}
+              />
             )}
 
             {(isAdvisor || isHOD || isAdmin || isCoordinator || isFaculty) && (

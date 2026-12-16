@@ -22,6 +22,8 @@ import {
 } from '../../components/common/helpers';
 import { cn } from '../../lib/utils';
 import { API_URL } from '../../config';
+import { getPublicWebOrigin } from '../../utils/nativeRuntime';
+import { copyToClipboardSafe } from '../../utils/clipboard';
 import type { ProofPreviewData } from '../../components/modals/ProofPreviewModal';
 import type { Task, Submission, Department, ClassItem, TeamInvitation, User, Team } from '../../types';
 
@@ -341,16 +343,14 @@ export function TasksView({
   };
 
   const copyTaskShareLink = (taskId: string | number) => {
-    const shareUrl = `${window.location.origin}${window.location.pathname}?taskId=${taskId}`;
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(shareUrl).then(() => {
+    const shareUrl = `${getPublicWebOrigin()}${window.location.pathname}?taskId=${taskId}`;
+    copyToClipboardSafe(shareUrl).then((copied) => {
+      if (copied) {
         addToast('Task share link copied to clipboard!', 'success');
-      }).catch(() => {
+      } else {
         prompt('Copy Task Share Link:', shareUrl);
-      });
-    } else {
-      prompt('Copy Task Share Link:', shareUrl);
-    }
+      }
+    });
   };
 
   const validateNewTask = (): string | null => {
@@ -2177,7 +2177,7 @@ export function TasksView({
                     <div className="flex items-center gap-2">
                       <Input
                         readOnly
-                        value={`${window.location.origin}${window.location.pathname}?taskId=${sharedTaskModal.id}`}
+                        value={`${getPublicWebOrigin()}${window.location.pathname}?taskId=${sharedTaskModal.id}`}
                         className="text-xs font-mono bg-white"
                       />
                       <Button

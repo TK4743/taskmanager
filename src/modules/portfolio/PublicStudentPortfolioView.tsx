@@ -20,6 +20,8 @@ import {
   Download
 } from 'lucide-react';
 import { API_URL } from '../../config';
+import { getPublicWebOrigin } from '../../utils/nativeRuntime';
+import { copyToClipboardSafe } from '../../utils/clipboard';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
 
 interface PublicPortfolioProps {
@@ -77,14 +79,15 @@ export default function PublicStudentPortfolioView({ regNo, registerNumber, onBa
     }
   }, [activeRegNo]);
 
-  const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}/p/${encodeURIComponent(activeRegNo)}` : '';
+  const shareUrl = typeof window !== 'undefined' ? `${getPublicWebOrigin()}/p/${encodeURIComponent(activeRegNo)}` : '';
 
   const handleCopyLink = () => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(shareUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    }
+    copyToClipboardSafe(shareUrl).then((copiedOk) => {
+      if (copiedOk) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2500);
+      }
+    });
   };
 
   if (loading) {

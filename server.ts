@@ -34,7 +34,7 @@ import { z } from 'zod';
 import { pool, initDB, getPoolStatus, acquireSyncLock, releaseSyncLock, isSyncCompletedToday } from './db.js';
 import { cleanupOnlyTaskScreenshots } from './services/imageCleanupService.js';
 import { generateDatabaseSnapshot } from './services/dbBackupService.js';
-import { initSentry } from './services/sentryService.js';
+import { initSentry, captureException } from './services/sentryService.js';
 import {
   sendPasswordResetOtpEmail,
   sendTaskStatusEmail,
@@ -1019,6 +1019,83 @@ async function startServer() {
   app.all('/api/health', healthCheckHandler);
   app.all('/api/cron/tick', healthCheckHandler);
   app.all('/api/cron/ping', healthCheckHandler);
+
+  // ── Standalone Public Privacy Policy (Play Console & App Store Crawler URL) ─
+  app.get('/privacy-policy', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — VSBEC IT Vault</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 780px; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.6; color: #18181b; }
+    h1 { font-size: 1.75rem; margin-bottom: 0.25rem; }
+    h2 { font-size: 1.125rem; margin-top: 1.75rem; color: #27272a; }
+    p, li { color: #3f3f46; font-size: 0.95rem; }
+    .meta { color: #71717a; font-size: 0.875rem; margin-bottom: 1.5rem; }
+  </style>
+</head>
+<body>
+  <h1>Privacy Policy — VSBEC IT Vault</h1>
+  <p class="meta">Package: <code>com.vsbec.itvault</code> • Institution: VSB Engineering College, Department of Information Technology • Contact: <a href="mailto:vsbecitc2428@gmail.com">vsbecitc2428@gmail.com</a></p>
+
+  <h2>1. Data Collected</h2>
+  <p>VSBEC IT Vault collects institutional academic identity details (full name, institutional email address, register number, assigned class/department), academic task proof uploads (screenshots/PDF receipts), competitive programming handles (LeetCode/GitHub), optional Telegram notification chat IDs, and sanitized crash diagnostics.</p>
+
+  <h2>2. Purpose &amp; Role-Scoped Access</h2>
+  <p>Collected records are used solely to verify academic coursework, track coding milestones, compute placement readiness indicators, issue official department reports, and deliver academic reminders. Role-Based Access Control restricts student records to authorized Class Advisors, HODs, Coordinators, and approved recruiters.</p>
+
+  <h2>3. Android Device Permissions</h2>
+  <ul>
+    <li><strong>Photos, Media &amp; Storage:</strong> Used only when selecting proof screenshots/PDFs for submission or saving exported PDF/Excel reports.</li>
+    <li><strong>Notifications:</strong> Used to display academic deadlines, verification status alerts, and reminders.</li>
+    <li><strong>Camera (Optional):</strong> Used only when capturing a live photo proof inside the app.</li>
+    <li><strong>Clipboard:</strong> Used solely when copying task/portfolio links or certificate details on user tap.</li>
+  </ul>
+
+  <h2>4. Retention &amp; Deletion</h2>
+  <p>Uploaded proof screenshots older than 30 days are automatically purged from media CDN storage while preserving academic audit records. Students and institutional users can request account/data deletion anytime by emailing <a href="mailto:vsbecitc2428@gmail.com">vsbecitc2428@gmail.com</a>.</p>
+</body>
+</html>`);
+  });
+
+  // ── Client Crash & Error Telemetry Intake (feeds Sentry when SENTRY_DSN set) ─
+  const telemetryLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 25,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+  app.post('/api/telemetry/client-error', telemetryLimiter, (req: Request, res: Response) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const message = String(body.message || 'Client error').slice(0, 400);
+      const source = String(body.source || 'client').slice(0, 80);
+      const platform = String(body.platform || 'web').slice(0, 30);
+      const appVersion = String(body.appVersion || '1.0.0').slice(0, 24);
+      const url = String(body.url || '/').slice(0, 200);
+      const stack = typeof body.stack === 'string' ? body.stack.slice(0, 1800) : undefined;
+      const componentStack =
+        typeof body.componentStack === 'string' ? body.componentStack.slice(0, 1200) : undefined;
+
+      console.error(`[ClientTelemetry][${platform}@${appVersion}][${source}] ${message} (${url})`);
+      const capturedErr = new Error(`[${platform}] ${message}`);
+      if (stack) capturedErr.stack = stack;
+      captureException(capturedErr, {
+        source,
+        platform,
+        appVersion,
+        url,
+        componentStack,
+      });
+      res.status(202).json({ accepted: true });
+    } catch {
+      res.status(202).json({ accepted: false });
+    }
+  });
 
   // ── Redirect bare /api or /api/ to root to resolve GSC 404 indexing errors ──
   app.get(['/api', '/api/'], (_req: Request, res: Response) => {

@@ -1,5 +1,5 @@
 import { FEATURE_FLAGS } from '../config';
-import { canAccessView, getRoleFlags } from '../lib/rbac';
+import { canAccessView, canonicalizeViewId, getRoleFlags } from '../lib/rbac';
 import type { User } from '../types';
 
 export type NavGroupId = 'core' | 'assessments' | 'management' | 'account';
@@ -45,6 +45,7 @@ export interface MobileNavItemDef {
   group: NavGroupId;
   badge?: string | number;
   numericBadge?: number;
+  tag?: string;
   isMore?: boolean;
 }
 
@@ -96,26 +97,30 @@ export function getHeaderTitle(
   isIndustry: boolean,
   codingPlatformTab = 'LEETCODE'
 ): string {
+  const canonical = canonicalizeViewId(view);
   if (isIndustry) {
-    if (view === 'industry-portal' || view === 'dashboard' || view === 'industry-dashboard') {
+    if (canonical === 'dashboard' || canonical === 'industry-dashboard') {
       return 'Corporate Hiring & Assessments';
     }
-    if (view === 'users') return 'Candidate Talent Pool';
-    if (view === 'settings') return 'Account Settings';
+    if (canonical === 'users') return 'Candidate Talent Pool';
+    if (canonical === 'settings') return 'Account Settings';
   }
-  if (view === 'leetcode-targets' || view === 'coding-progress') {
+  if (canonical === 'leetcode-targets') {
     if (codingPlatformTab === 'LEETCODE') return 'LeetCode';
     if (codingPlatformTab === 'GITHUB') return 'GitHub';
     return 'Coding Progress';
   }
+  if (HEADER_VIEW_TITLES[canonical]) return HEADER_VIEW_TITLES[canonical];
   if (HEADER_VIEW_TITLES[view]) return HEADER_VIEW_TITLES[view];
   return view.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export function matchesNavView(item: Pick<MobileNavItemDef, 'view' | 'aliases'>, currentView: string): boolean {
   if (!currentView || !item.view) return false;
-  if (item.view === currentView) return true;
-  return Boolean(item.aliases && item.aliases.includes(currentView));
+  const canonicalItem = canonicalizeViewId(item.view);
+  const canonicalCurrent = canonicalizeViewId(currentView);
+  if (canonicalItem === canonicalCurrent || item.view === currentView) return true;
+  return Boolean(item.aliases && (item.aliases.includes(currentView) || item.aliases.includes(canonicalCurrent)));
 }
 
 export function getRoleDisplayName(user: User | null | undefined): string {
@@ -207,22 +212,27 @@ export function buildMobileNavigationPlan(
       id: 'skill-assessment',
       label: 'Assessments',
       shortLabel: 'Skill Assessments',
-      description: 'View benchmarks, remedial guides & audit PDFs (Laptop for exams)',
+      description:
+        flags.isHOD || flags.isAdmin || flags.isAdvisor
+          ? 'Manage tracks, questions & class score analytics'
+          : 'Cannot take test on mobile · Use Laptop to attend',
       view: 'skill-assessment',
       aliases: ['assessment', 'assessments'],
       iconKey: 'skill-assessment',
       colorClass: 'text-violet-500',
       group: 'assessments',
+      tag: flags.isHOD || flags.isAdmin || flags.isAdvisor ? undefined : 'Laptop Only',
     },
     'student-coding-assessments': {
       id: 'coding-tests',
       label: 'Coding Tests',
       shortLabel: 'Coding Assessments',
-      description: 'View industry coding tests & scores (Laptop for test)',
+      description: 'Cannot take test on mobile · Laptop required to code',
       view: 'student-coding-assessments',
       iconKey: 'coding-tests',
       colorClass: 'text-indigo-500',
       group: 'assessments',
+      tag: 'Laptop Only',
     },
     'placement-readiness': {
       id: 'placement',
@@ -437,7 +447,7 @@ export function buildMobileNavigationPlan(
       'industry-applications',
       'industry-coding-assessments',
       'users',
-      'placement-readiness',
+      ...(user?.role === 'INDUSTRY' ? ['placement-readiness'] : []),
       'industry-reports',
       'industry-profile',
       'settings',
@@ -456,7 +466,6 @@ export function buildMobileNavigationPlan(
       'industry-approvals',
       'institutional-skill-heatmap',
       'skill-assessment',
-      'skill-gap-analyzer',
       'placement-readiness',
       'live-teaching-hub',
       'settings',
@@ -474,7 +483,6 @@ export function buildMobileNavigationPlan(
       'industry-approvals',
       'institutional-skill-heatmap',
       'skill-assessment',
-      'skill-gap-analyzer',
       'placement-readiness',
       'live-teaching-hub',
       'settings',
@@ -491,7 +499,6 @@ export function buildMobileNavigationPlan(
       'users',
       'institutional-skill-heatmap',
       'skill-assessment',
-      'skill-gap-analyzer',
       'placement-readiness',
       'live-teaching-hub',
       'settings',
@@ -505,10 +512,7 @@ export function buildMobileNavigationPlan(
       'leetcode-targets',
       'verifications',
       'users',
-      'skill-assessment',
-      'skill-gap-analyzer',
       'institutional-skill-heatmap',
-      'placement-readiness',
       'live-teaching-hub',
       'settings',
     ];

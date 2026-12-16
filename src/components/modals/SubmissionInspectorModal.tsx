@@ -7,6 +7,7 @@ import {
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { Input } from '../ui/Input';
+import { copyToClipboardSafe } from '../../utils/clipboard';
 import type { Submission } from '../../types';
 import type { ProofPreviewData } from './ProofPreviewModal';
 
@@ -296,7 +297,7 @@ export function SubmissionInspectorModal({
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard.writeText(activeFilename);
+                            void copyToClipboardSafe(activeFilename);
                             setInspectingCopied('toolbar_filename');
                             setTimeout(() => setInspectingCopied(false), 2000);
                           }}
@@ -479,7 +480,7 @@ export function SubmissionInspectorModal({
                         {inspectingSubmission.register_number && (
                           <button
                             onClick={() => {
-                              navigator.clipboard.writeText(inspectingSubmission.register_number!);
+                              void copyToClipboardSafe(inspectingSubmission.register_number!);
                               setInspectingCopied('reg');
                               setTimeout(() => setInspectingCopied(false), 2000);
                             }}
@@ -580,7 +581,7 @@ export function SubmissionInspectorModal({
                     {customVal && (
                       <button
                         onClick={() => {
-                          navigator.clipboard.writeText(customVal);
+                          void copyToClipboardSafe(customVal);
                           setInspectingCopied('custom');
                           setTimeout(() => setInspectingCopied(false), 2000);
                         }}
@@ -626,7 +627,7 @@ export function SubmissionInspectorModal({
                       {activeFilename && (
                         <button
                           onClick={() => {
-                            navigator.clipboard.writeText(activeFilename);
+                            void copyToClipboardSafe(activeFilename);
                             setInspectingCopied('right_filename');
                             setTimeout(() => setInspectingCopied(false), 2000);
                           }}

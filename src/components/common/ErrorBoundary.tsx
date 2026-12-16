@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { ErrorBoundaryProps, ErrorBoundaryState } from '../../types';
+import { reportClientError } from '../../utils/telemetry';
 
 export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   public state: ErrorBoundaryState = { hasError: false, error: null };
@@ -18,6 +19,10 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   componentDidCatch(error: Error, errorInfo: any) {
     console.error('ErrorBoundary captured runtime error:', error, errorInfo);
+    reportClientError(error, {
+      componentStack: errorInfo?.componentStack,
+      source: 'ErrorBoundary',
+    });
   }
 
   render() {
@@ -45,7 +50,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               type="button"
               onClick={() => {
                 (this as any).setState({ hasError: false, error: null });
-                window.location.href = '/dashboard';
+                window.location.href = '/';
               }}
               className="px-4 py-2 text-xs font-bold rounded-xl bg-black text-white hover:bg-zinc-800 cursor-pointer shadow-xs"
             >

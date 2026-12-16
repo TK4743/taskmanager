@@ -1204,6 +1204,20 @@ export const StudentCodingAssessmentView: React.FC<StudentCodingAssessmentViewPr
         </div>
       </div>
 
+      {isMobileDevice && (
+        <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/70 flex items-start sm:items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
+            <Laptop size={18} />
+          </div>
+          <div className="text-xs text-rose-900 dark:text-rose-200 leading-snug">
+            <span className="font-black block">Coding Assessments Cannot Be Taken on Mobile</span>
+            <span className="font-medium text-rose-700 dark:text-rose-300">
+              You can check schedules and completed scores on mobile. Switch to a <strong>Laptop or Desktop</strong> (1024px+ with webcam) to start or resume a coding assessment.
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Assessment Cards Grid */}
       {loading ? (
         <div className="text-center py-20 text-zinc-400 font-bold">Loading coding assessments...</div>
@@ -1263,9 +1277,19 @@ export const StudentCodingAssessmentView: React.FC<StudentCodingAssessmentViewPr
                 ) : (
                   <button
                     onClick={() => handleOpenPreCheck(a)}
-                    className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-xs font-black shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    className={`w-full py-3 rounded-2xl text-xs font-black shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                      isMobileDevice
+                        ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
+                        : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                    }`}
                   >
-                    <span>{a.attempt_status === 'IN_PROGRESS' ? 'Resume Assessment' : 'Start Assessment'}</span>
+                    <span>
+                      {isMobileDevice
+                        ? 'Laptop Required (Cannot Take on Mobile)'
+                        : a.attempt_status === 'IN_PROGRESS'
+                          ? 'Resume Assessment'
+                          : 'Start Assessment'}
+                    </span>
                     <ChevronRight size={15} />
                   </button>
                 )}

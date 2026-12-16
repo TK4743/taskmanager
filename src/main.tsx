@@ -4,11 +4,17 @@ import App from './App.tsx';
 import './index.css';
 import { registerServiceWorker } from './utils/pushNotificationClient';
 import { installApiLoadBalancer } from './utils/apiLoadBalancer';
+import { installNativeAppBridge, isNativeCapacitorApp } from './utils/nativeRuntime';
+import { installClientTelemetry } from './utils/telemetry';
 
-// Activate 2-node active-active API load balancer + failover across production Vercel deployments
+// Activate 2-node active-active API load balancer + native APK bridges + crash telemetry
 if (typeof window !== 'undefined') {
+  installClientTelemetry();
+  installNativeAppBridge();
   installApiLoadBalancer();
-  registerServiceWorker();
+  if (!isNativeCapacitorApp()) {
+    registerServiceWorker();
+  }
 
   // Automatically reload to get latest Vercel deployment bundles if an old cached chunk 404s
   window.addEventListener('vite:preloadError', (event) => {

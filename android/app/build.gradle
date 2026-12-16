@@ -1,0 +1,79 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace "com.vsbec.itvault"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.vsbec.itvault"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0.0"
+        resourceConfigurations += ['en']
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Exclude VCS, OS, and web/PWA-only assets inside standalone Android APK packaging
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!sw.js:!manifest.json:!robots.txt:!sitemap.xml:!google5aa97f327f0bd480.html:!badge.png:!icon-192.png:!icon-512.png:!icon-maskable-192.png:!icon-maskable-512.png:!icon-maskable.svg'
+        }
+    }
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("ITVAULT_KEYSTORE_PATH") ?: "../../dist-apk/itvault-release.keystore"
+            def ksFile = file(ksPath)
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword System.getenv("ITVAULT_KEYSTORE_PASSWORD") ?: ""
+                keyAlias System.getenv("ITVAULT_KEY_ALIAS") ?: "itvault"
+                keyPassword System.getenv("ITVAULT_KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if ((System.getenv("ITVAULT_KEYSTORE_PASSWORD") ?: "") != "") {
+                signingConfig signingConfigs.release
+            }
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    packagingOptions {
+        resources {
+            excludes += [
+                'DebugProbesKt.bin',
+                'META-INF/*.kotlin_module',
+                '**/*.kotlin_builtins'
+            ]
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

@@ -27,15 +27,17 @@ scratch_*
 win-unpacked/
 dist-electron/
 dist-apk/
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/app/release/
+android/app/src/main/assets/public/
+android/local.properties
 *.apk
 *.aab
 *.keystore
 *.jks
-android-twa/.gradle/
-android-twa/build/
-android-twa/app/build/
-android-twa/*.apk
-android-twa/*.aab
 *.exe
 .vercel
 
