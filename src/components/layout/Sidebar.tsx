@@ -102,14 +102,14 @@ export function Sidebar({
   pendingVerificationCount = 0
 }: SidebarProps) {
   const renderSidebarContent = () => (
-    <div className="flex flex-col h-full bg-white">
-      <div className="p-4 border-b border-zinc-100 flex items-center justify-between shrink-0 h-20">
+    <div className="flex flex-col h-full bg-white dark:bg-[#121217]">
+      <div className="p-4 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between shrink-0 h-20">
         <div className="flex items-center gap-3">
-          <div id="app-logo-slot" className="logo-container w-11 h-11 rounded-full bg-white p-1.5 overflow-hidden shrink-0 shadow-sm border border-zinc-200 flex items-center justify-center" aria-label="Company Logo Slot">
+          <div id="app-logo-slot" className="logo-container w-11 h-11 rounded-full bg-white p-1.5 overflow-hidden shrink-0 shadow-sm border border-zinc-200 dark:border-zinc-700 flex items-center justify-center" aria-label="Company Logo Slot">
             <img src="/logo.png" alt="IT Vault Logo" className="w-full h-full object-contain" width="44" height="44" loading="eager" decoding="async" />
           </div>
           <div className="min-w-0">
-            <span className="font-black text-sm tracking-tight text-zinc-900 block leading-tight">IT Vault</span>
+            <span className="font-black text-sm tracking-tight text-zinc-900 dark:text-white block leading-tight">IT Vault</span>
             <span className={cn(
               "font-bold text-[10px] tracking-wider uppercase block truncate",
               isIndustry
@@ -357,7 +357,7 @@ export function Sidebar({
               />
             )}
 
-            {isStudent && (
+            {(isStudent || isCoordinator) && (
               <>
                 <SidebarItem
                   icon={<CheckCircle2 size={20} className="text-teal-500" />}
@@ -384,10 +384,10 @@ export function Sidebar({
         )}
       </nav>
 
-      <div className="p-3 border-t border-zinc-100 shrink-0 bg-white">
-        <div className="px-3 py-2 mb-2 bg-zinc-50 rounded-xl">
+      <div className="p-3 border-t border-zinc-100 dark:border-zinc-800 shrink-0 bg-white dark:bg-[#121217]">
+        <div className="px-3 py-2 mb-2 bg-zinc-50 dark:bg-zinc-900 rounded-xl">
           <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Logged in as</p>
-          <p className="text-xs font-bold text-zinc-900 truncate">{user?.full_name}</p>
+          <p className="text-xs font-bold text-zinc-900 dark:text-white truncate">{user?.full_name}</p>
         </div>
         <button
           onClick={() => { handleLogout(); setIsMobileSidebarOpen(false); }}

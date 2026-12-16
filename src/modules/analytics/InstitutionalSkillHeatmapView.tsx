@@ -603,8 +603,60 @@ export default function InstitutionalSkillHeatmapView({ token, user }: { token: 
             </div>
           </div>
 
-          {/* Heatmap Table */}
-          <div className="overflow-x-auto rounded-xl border border-zinc-200">
+          {/* Heatmap Mobile Cards (< md) */}
+          <div className="grid grid-cols-1 gap-3 md:hidden">
+            {filteredSkills.length === 0 ? (
+              <div className="text-center py-8 text-xs text-zinc-400 font-semibold italic">
+                No matching skills found for the selected filter criteria.
+              </div>
+            ) : (
+              filteredSkills.map((item, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setSelectedSkillModal(item)}
+                  className="w-full text-left p-3.5 rounded-2xl border border-zinc-200 bg-zinc-50/70 space-y-2.5 active:scale-[0.99] transition cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-zinc-900 text-xs flex items-center gap-1.5">
+                        <span className="truncate">{item.skill_name}</span>
+                        <Eye size={12} className="text-indigo-500 shrink-0" />
+                      </div>
+                      <p className="text-[10px] text-zinc-500 font-medium mt-0.5">{item.category}</p>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase border shrink-0 ${
+                      item.status === 'STRONG' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' :
+                      item.status === 'MODERATE' ? 'bg-amber-50 text-amber-800 border-amber-300' :
+                      'bg-rose-50 text-rose-800 border-rose-300'
+                    }`}>
+                      {item.status}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 bg-zinc-200 rounded-full h-2 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          item.status === 'STRONG' ? 'bg-emerald-500' :
+                          item.status === 'MODERATE' ? 'bg-amber-500' :
+                          'bg-rose-500'
+                        }`}
+                        style={{ width: `${item.cohort_percentage}%` }}
+                      />
+                    </div>
+                    <span className="text-[11px] font-black text-zinc-900 shrink-0">{item.cohort_percentage}%</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-zinc-600 font-semibold">
+                    <span>{item.student_count}/{totalStudents} students · Avg {item.avg_proficiency}%</span>
+                    <span className="text-indigo-700 font-bold">🔥 {item.industry_demand} Postings</span>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+
+          {/* Heatmap Table (>= md) */}
+          <div className="hidden md:block overflow-x-auto rounded-xl border border-zinc-200">
             <table className="w-full text-left border-collapse text-xs font-sans">
               <thead>
                 <tr className="bg-zinc-50 text-zinc-600 font-extrabold border-b border-zinc-200 uppercase tracking-wider text-[10px] font-sans">

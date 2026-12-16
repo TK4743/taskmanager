@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   LayoutDashboard,
   CheckSquare,
@@ -10,7 +10,6 @@ import {
   ShieldCheck,
   Building2,
   BarChart3,
-  ShieldAlert,
   Briefcase,
   FileText,
   Bell,
@@ -18,46 +17,91 @@ import {
   Zap,
   Radio,
   Target,
-  UserCheck,
   Building,
   Settings,
   LogOut,
-  ChevronRight,
   User,
-  GraduationCap
+  GraduationCap,
+  Search,
+  X,
+  Send,
+  CheckCircle2,
+  Shield,
+  HelpCircle,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { FloatingModal } from '../modals/FloatingModal';
+import {
+  buildMobileNavigationPlan,
+  matchesNavView,
+  NAV_GROUP_LABELS,
+  type MobileNavItemDef,
+  type NavGroupId,
+} from '../../config/navigationConfig';
+import type { User as UserType } from '../../types';
 
 export interface MobileBottomNavProps {
   currentView: string;
   onSelectView: (view: string) => void;
-  user: {
-    role: string;
-    is_coordinator?: boolean;
-    full_name?: string;
-    email?: string;
-  } | null;
+  user: UserType | null;
   pendingVerificationCount?: number;
+  pendingIndustryCount?: number;
   onLogout: () => void;
+  onOpenTelegramModal?: () => void;
+  onOpenLegalModal?: (type: 'PRIVACY' | 'TERMS' | 'SUPPORT') => void;
 }
 
-interface NavItem {
-  id: string;
-  label: string;
-  view?: string;
-  icon: React.ReactNode;
-  badge?: number;
-  isMore?: boolean;
-}
+const GROUP_ORDER: NavGroupId[] = ['core', 'assessments', 'management', 'account'];
 
-interface SecondaryModule {
-  id: string;
-  label: string;
-  description: string;
-  view: string;
-  icon: React.ReactNode;
-  badge?: string | number;
+function renderNavIcon(iconKey: MobileNavItemDef['iconKey'], size = 20, className?: string) {
+  switch (iconKey) {
+    case 'dashboard':
+      return <LayoutDashboard size={size} className={className} />;
+    case 'tasks':
+      return <CheckSquare size={size} className={className} />;
+    case 'coding':
+    case 'coding-tests':
+      return <Code2 size={size} className={className} />;
+    case 'notices':
+      return <Bell size={size} className={className} />;
+    case 'skill-assessment':
+      return <Sparkles size={size} className={className} />;
+    case 'placement':
+      return <Target size={size} className={className} />;
+    case 'teaching-hub':
+      return <Radio size={size} className={className} />;
+    case 'opportunities':
+      return <Briefcase size={size} className={className} />;
+    case 'skill-gap':
+      return <Zap size={size} className={className} />;
+    case 'heatmap':
+      return <BarChart3 size={size} className={className} />;
+    case 'industry-approvals':
+    case 'postings':
+      return <Briefcase size={size} className={className} />;
+    case 'departments':
+    case 'classes':
+      return <Building2 size={size} className={className} />;
+    case 'users':
+      return <Users size={size} className={className} />;
+    case 'verifications':
+      return <ShieldCheck size={size} className={className} />;
+    case 'submissions':
+      return <CheckSquare size={size} className={className} />;
+    case 'profile':
+      return <User size={size} className={className} />;
+    case 'settings':
+      return <Settings size={size} className={className} />;
+    case 'applications':
+      return <FileText size={size} className={className} />;
+    case 'reports':
+      return <TrendingUp size={size} className={className} />;
+    case 'company-profile':
+      return <Building size={size} className={className} />;
+    case 'more':
+    default:
+      return <MoreHorizontal size={size} className={className} />;
+  }
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
@@ -65,246 +109,116 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   onSelectView,
   user,
   pendingVerificationCount = 0,
-  onLogout
+  pendingIndustryCount = 0,
+  onLogout,
+  onOpenTelegramModal,
+  onOpenLegalModal,
 }) => {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const pushedHistoryRef = useRef(false);
 
   const role = user?.role || 'STUDENT';
   const isCoordinator = Boolean(role === 'STUDENT' && user?.is_coordinator);
-  const isStudent = role === 'STUDENT' && !user?.is_coordinator;
   const isAdvisor = role === 'CLASS_ADVISOR';
   const isFaculty = role === 'FACULTY' || role === 'STAFF';
   const isHOD = role === 'HOD';
   const isAdmin = role === 'SUPREME_ADMIN';
   const isIndustry = role === 'INDUSTRY' || role === 'INDUSTRY_GUEST';
-
-  // 1. Build primary 5 navigation items based on role
-  const getPrimaryNavItems = (): NavItem[] => {
-    if (isStudent) {
-      return [
-        { id: 'home', label: 'Home', view: 'dashboard', icon: <LayoutDashboard size={20} /> },
-        { id: 'tasks', label: 'Tasks', view: 'tasks', icon: <CheckSquare size={20} /> },
-        { id: 'coding', label: 'Coding', view: 'leetcode-targets', icon: <Code2 size={20} /> },
-        { id: 'progress', label: 'Progress', view: 'skill-gap-analyzer', icon: <TrendingUp size={20} /> },
-        { id: 'more', label: 'More', isMore: true, icon: <MoreHorizontal size={20} /> }
-      ];
-    }
-
-    if (isCoordinator) {
-      return [
-        { id: 'home', label: 'Home', view: 'dashboard', icon: <LayoutDashboard size={20} /> },
-        { id: 'tasks', label: 'Tasks', view: 'tasks', icon: <CheckSquare size={20} /> },
-        { id: 'students', label: 'Students', view: 'users', icon: <Users size={20} /> },
-        {
-          id: 'verification',
-          label: 'Verification',
-          view: 'verifications',
-          icon: <ShieldCheck size={20} />,
-          badge: pendingVerificationCount
-        },
-        { id: 'more', label: 'More', isMore: true, icon: <MoreHorizontal size={20} /> }
-      ];
-    }
-
-    if (isAdvisor) {
-      return [
-        { id: 'home', label: 'Home', view: 'dashboard', icon: <LayoutDashboard size={20} /> },
-        { id: 'my-class', label: 'My Class', view: 'my-class', icon: <Building2 size={20} /> },
-        {
-          id: 'verification',
-          label: 'Verification',
-          view: 'verifications',
-          icon: <ShieldCheck size={20} />,
-          badge: pendingVerificationCount
-        },
-        { id: 'progress', label: 'Progress', view: 'skill-gap-analyzer', icon: <TrendingUp size={20} /> },
-        { id: 'more', label: 'More', isMore: true, icon: <MoreHorizontal size={20} /> }
-      ];
-    }
-
-    if (isFaculty) {
-      return [
-        { id: 'home', label: 'Home', view: 'dashboard', icon: <LayoutDashboard size={20} /> },
-        { id: 'tasks', label: 'Tasks', view: 'tasks', icon: <CheckSquare size={20} /> },
-        { id: 'students', label: 'Students', view: 'users', icon: <Users size={20} /> },
-        {
-          id: 'verification',
-          label: 'Verification',
-          view: 'verifications',
-          icon: <ShieldCheck size={20} />,
-          badge: pendingVerificationCount
-        },
-        { id: 'more', label: 'More', isMore: true, icon: <MoreHorizontal size={20} /> }
-      ];
-    }
-
-    if (isHOD) {
-      return [
-        { id: 'overview', label: 'Overview', view: 'dashboard', icon: <LayoutDashboard size={20} /> },
-        { id: 'students', label: 'Students', view: 'users', icon: <Users size={20} /> },
-        {
-          id: 'verification',
-          label: 'Verification',
-          view: 'verifications',
-          icon: <ShieldCheck size={20} />,
-          badge: pendingVerificationCount
-        },
-        { id: 'analytics', label: 'Analytics', view: 'institutional-skill-heatmap', icon: <BarChart3 size={20} /> },
-        { id: 'more', label: 'More', isMore: true, icon: <MoreHorizontal size={20} /> }
-      ];
-    }
-
-    if (isAdmin) {
-      return [
-        { id: 'overview', label: 'Overview', view: 'dashboard', icon: <LayoutDashboard size={20} /> },
-        { id: 'departments', label: 'Departments', view: 'departments', icon: <Building2 size={20} /> },
-        { id: 'users', label: 'Users', view: 'users', icon: <Users size={20} /> },
-        { id: 'roles', label: 'Roles', view: 'users', icon: <ShieldAlert size={20} /> },
-        { id: 'more', label: 'More', isMore: true, icon: <MoreHorizontal size={20} /> }
-      ];
-    }
-
-    if (isIndustry) {
-      return [
-        { id: 'home', label: 'Home', view: 'industry-dashboard', icon: <LayoutDashboard size={20} /> },
-        { id: 'postings', label: 'Postings', view: 'industry-postings', icon: <Briefcase size={20} /> },
-        { id: 'candidates', label: 'Candidates', view: 'users', icon: <Users size={20} /> },
-        { id: 'applications', label: 'Applications', view: 'industry-applications', icon: <FileText size={20} /> },
-        { id: 'more', label: 'More', isMore: true, icon: <MoreHorizontal size={20} /> }
-      ];
-    }
-
-    // Default fallback
-    return [
-      { id: 'home', label: 'Home', view: 'dashboard', icon: <LayoutDashboard size={20} /> },
-      { id: 'tasks', label: 'Tasks', view: 'tasks', icon: <CheckSquare size={20} /> },
-      { id: 'coding', label: 'Coding', view: 'leetcode-targets', icon: <Code2 size={20} /> },
-      { id: 'progress', label: 'Progress', view: 'skill-gap-analyzer', icon: <TrendingUp size={20} /> },
-      { id: 'more', label: 'More', isMore: true, icon: <MoreHorizontal size={20} /> }
-    ];
-  };
-
-  // 2. Build secondary modules list for the "More" bottom sheet
-  const getSecondaryModules = (): SecondaryModule[] => {
-    const commonModules: SecondaryModule[] = [];
-
-    if (isStudent) {
-      return [
-        { id: 'notices', label: 'Notice Board', description: 'Institutional announcements and urgent notices', view: 'notice-board', icon: <Bell className="text-amber-500" size={20} /> },
-        { id: 'submissions', label: 'My Submissions', description: 'Review your uploaded tasks & verification statuses', view: 'submissions', icon: <CheckSquare className="text-teal-500" size={20} /> },
-        { id: 'coding-tests', label: 'Coding Assessments', description: 'Live coding challenges and Monaco sandbox tests', view: 'student-coding-assessments', icon: <Code2 className="text-indigo-500" size={20} /> },
-        { id: 'skill-assessment', label: 'Skill Assessments', description: 'Take academic quizzes and domain skill benchmarks', view: 'skill-assessment', icon: <Sparkles className="text-violet-500" size={20} /> },
-        { id: 'teaching-hub', label: 'Live Teaching Hub', description: 'Virtual interactive classrooms and lecture materials', view: 'live-teaching-hub', icon: <Radio className="text-rose-500" size={20} /> },
-        { id: 'opportunities', label: 'Student Opportunities', description: 'External hackathons, hiring events, internships', view: 'opportunities', icon: <Briefcase className="text-emerald-500" size={20} /> },
-        { id: 'placement', label: 'Placement Rating', description: 'Your hiring readiness score and recruiter metrics', view: 'placement-readiness', icon: <Target className="text-cyan-500" size={20} /> },
-        { id: 'profile', label: 'My Profile', description: 'Manage bio, skills, resume, GitHub and LeetCode URLs', view: 'profile', icon: <User className="text-blue-500" size={20} /> },
-        { id: 'settings', label: 'Settings', description: 'Notification channels, credentials and preferences', view: 'settings', icon: <Settings className="text-slate-500" size={20} /> }
-      ];
-    }
-
-    if (isCoordinator) {
-      return [
-        { id: 'notices', label: 'Notice Board', description: 'Department announcements and alerts', view: 'notice-board', icon: <Bell className="text-amber-500" size={20} /> },
-        { id: 'opportunities', label: 'Student Opportunities', description: 'External hackathons, hiring events, internships', view: 'opportunities', icon: <Briefcase className="text-emerald-500" size={20} /> },
-        { id: 'coding-tests', label: 'Coding Assessments', description: 'Live coding challenges and Monaco sandbox tests', view: 'student-coding-assessments', icon: <Code2 className="text-indigo-500" size={20} /> },
-        { id: 'coding-progress', label: 'Coding Progress', description: 'Track classmate LeetCode and GitHub activity', view: 'leetcode-targets', icon: <Code2 className="text-indigo-500" size={20} /> },
-        { id: 'skill-gap', label: 'Progress Analyzer', description: 'Class-wide task completion metrics', view: 'skill-gap-analyzer', icon: <Zap className="text-amber-500" size={20} /> },
-        { id: 'teaching-hub', label: 'Live Teaching Hub', description: 'Interactive classroom sessions', view: 'live-teaching-hub', icon: <Radio className="text-rose-500" size={20} /> },
-        { id: 'submissions', label: 'My Submissions', description: 'Personal task submissions ledger', view: 'submissions', icon: <CheckSquare className="text-teal-500" size={20} /> },
-        { id: 'profile', label: 'My Profile', description: 'Your personal academic credentials', view: 'profile', icon: <User className="text-blue-500" size={20} /> },
-        { id: 'settings', label: 'Settings', description: 'Account and notification configuration', view: 'settings', icon: <Settings className="text-slate-500" size={20} /> }
-      ];
-    }
-
-    if (isAdvisor) {
-      return [
-        { id: 'tasks', label: 'Tasks', description: 'Post and supervise academic tasks', view: 'tasks', icon: <CheckSquare className="text-emerald-500" size={20} /> },
-        { id: 'students', label: 'Students', description: 'Class roster and coordinator delegation', view: 'users', icon: <Users className="text-sky-500" size={20} /> },
-        { id: 'notices', label: 'Notice Board', description: 'Publish priority class announcements', view: 'notice-board', icon: <Bell className="text-amber-500" size={20} /> },
-        { id: 'coding-progress', label: 'Coding Progress', description: 'LeetCode & GitHub progress benchmarks', view: 'leetcode-targets', icon: <Code2 className="text-indigo-500" size={20} /> },
-        { id: 'heatmap', label: 'Skill Heatmap', description: 'Class-level skill proficiency matrix', view: 'institutional-skill-heatmap', icon: <BarChart3 className="text-pink-500" size={20} /> },
-        { id: 'teaching-hub', label: 'Live Teaching Hub', description: 'Conduct live classroom lectures', view: 'live-teaching-hub', icon: <Radio className="text-rose-500" size={20} /> },
-        { id: 'placement', label: 'Placement Rating', description: 'Class candidate hiring readiness', view: 'placement-readiness', icon: <Target className="text-cyan-500" size={20} /> },
-        { id: 'settings', label: 'Settings', description: 'Advisor profile and notification preferences', view: 'settings', icon: <Settings className="text-slate-500" size={20} /> }
-      ];
-    }
-
-    if (isFaculty) {
-      return [
-        { id: 'notices', label: 'Notice Board', description: 'Department announcements and bulletins', view: 'notice-board', icon: <Bell className="text-amber-500" size={20} /> },
-        { id: 'teaching-hub', label: 'Live Teaching Hub', description: 'Deliver live lecture streams and interactive rooms', view: 'live-teaching-hub', icon: <Radio className="text-rose-500" size={20} /> },
-        { id: 'skill-assessment', label: 'Skill Assessments', description: 'Build and supervise student quizzes', view: 'skill-assessment', icon: <Sparkles className="text-violet-500" size={20} /> },
-        { id: 'heatmap', label: 'Skill Heatmap', description: 'Departmental skill readiness analysis', view: 'institutional-skill-heatmap', icon: <BarChart3 className="text-pink-500" size={20} /> },
-        { id: 'coding-progress', label: 'Coding Benchmarks', description: 'Student LeetCode problem trackers', view: 'leetcode-targets', icon: <Code2 className="text-indigo-500" size={20} /> },
-        { id: 'settings', label: 'Settings', description: 'Faculty account preferences', view: 'settings', icon: <Settings className="text-slate-500" size={20} /> }
-      ];
-    }
-
-    if (isHOD) {
-      return [
-        { id: 'tasks', label: 'Tasks', description: 'Create and broadcast department tasks', view: 'tasks', icon: <CheckSquare className="text-emerald-500" size={20} /> },
-        { id: 'verifications', label: 'Verifications', description: 'Review department student submissions', view: 'verifications', icon: <ShieldCheck className="text-teal-500" size={20} />, badge: pendingVerificationCount },
-        { id: 'classes', label: 'Classes & Sections', description: 'Configure department classes and sections', view: 'classes', icon: <Building2 className="text-violet-500" size={20} /> },
-        { id: 'industry-approvals', label: 'Industry Partners', description: 'Review corporate HR partnership applications', view: 'industry-approvals', icon: <Briefcase className="text-amber-500" size={20} /> },
-        { id: 'heatmap', label: 'Skill Heatmap', description: 'Departmental skill readiness matrix', view: 'institutional-skill-heatmap', icon: <BarChart3 className="text-pink-500" size={20} /> },
-        { id: 'notices', label: 'Notice Board', description: 'Broadcast high-priority notices', view: 'notice-board', icon: <Bell className="text-amber-500" size={20} /> },
-        { id: 'coding-progress', label: 'Coding Benchmarks', description: 'Department-wide LeetCode & GitHub stats', view: 'leetcode-targets', icon: <Code2 className="text-indigo-500" size={20} /> },
-        { id: 'teaching-hub', label: 'Live Teaching Hub', description: 'Faculty lecture schedules and active hubs', view: 'live-teaching-hub', icon: <Radio className="text-rose-500" size={20} /> },
-        { id: 'placement', label: 'Placement Funnel', description: 'Department placement readiness analytics', view: 'placement-readiness', icon: <Target className="text-cyan-500" size={20} /> },
-        { id: 'settings', label: 'Settings', description: 'HOD portal preferences', view: 'settings', icon: <Settings className="text-slate-500" size={20} /> }
-      ];
-    }
-
-    if (isAdmin) {
-      return [
-        { id: 'tasks', label: 'Tasks', description: 'Global task supervision', view: 'tasks', icon: <CheckSquare className="text-emerald-500" size={20} /> },
-        { id: 'verifications', label: 'Verifications', description: 'Audit all pending task proof queues', view: 'verifications', icon: <ShieldCheck className="text-teal-500" size={20} />, badge: pendingVerificationCount },
-        { id: 'classes', label: 'Classes & Sections', description: 'Institution-wide class management', view: 'classes', icon: <Building2 className="text-violet-500" size={20} /> },
-        { id: 'industry-approvals', label: 'Industry Partners', description: 'Approve corporate HR accounts', view: 'industry-approvals', icon: <Briefcase className="text-amber-500" size={20} /> },
-        { id: 'heatmap', label: 'Skill Heatmap', description: 'Cross-departmental skill matrix', view: 'institutional-skill-heatmap', icon: <BarChart3 className="text-pink-500" size={20} /> },
-        { id: 'teaching-hub', label: 'Live Teaching Hub', description: 'Institution lecture channels', view: 'live-teaching-hub', icon: <Radio className="text-rose-500" size={20} /> },
-        { id: 'notices', label: 'Notice Board', description: 'System-wide notice dispatcher', view: 'notice-board', icon: <Bell className="text-amber-500" size={20} /> },
-        { id: 'settings', label: 'Settings', description: 'System configuration and database backups', view: 'settings', icon: <Settings className="text-slate-500" size={20} /> }
-      ];
-    }
-
-    if (isIndustry) {
-      return [
-        { id: 'coding-tests', label: 'Coding Assessments', description: 'Create and publish custom coding assessments', view: 'industry-coding-assessments', icon: <Code2 className="text-emerald-500" size={20} /> },
-        { id: 'placement', label: 'Placement Rating', description: 'Benchmark candidate talent ratings', view: 'placement-readiness', icon: <Target className="text-cyan-500" size={20} /> },
-        { id: 'reports', label: 'HR Reports', description: 'Export talent pipelines and assessment logs', view: 'industry-reports', icon: <TrendingUp className="text-rose-500" size={20} /> },
-        { id: 'company-profile', label: 'Company Profile', description: 'Manage corporate hiring profile & branding', view: 'industry-profile', icon: <Building className="text-teal-500" size={20} /> },
-        { id: 'settings', label: 'Settings', description: 'Recruiter account credentials', view: 'settings', icon: <Settings className="text-slate-500" size={20} /> }
-      ];
-    }
-
-    return commonModules;
-  };
-
-  const primaryItems = getPrimaryNavItems();
-  const secondaryModules = getSecondaryModules();
+  const isStudentOnly = role === 'STUDENT' && !user?.is_coordinator;
 
   const getRoleDisplayName = () => {
     if (isAdmin) return 'Supreme Admin';
     if (isHOD) return 'Head of Department';
+    if (isCoordinator) return 'Student Coordinator';
     if (isAdvisor) return 'Class Advisor';
     if (isFaculty) return 'Faculty / Staff';
-    if (isCoordinator) return 'Student Coordinator';
     if (isIndustry) return 'Corporate HR';
     return 'Student';
   };
 
+  const navPlan = useMemo(
+    () =>
+      buildMobileNavigationPlan(user, {
+        pendingVerificationCount,
+        pendingIndustryCount,
+      }),
+    [user, pendingVerificationCount, pendingIndustryCount]
+  );
+
+  const primaryHasActive = navPlan.primaryItems.some(
+    (item) => !item.isMore && matchesNavView(item, currentView)
+  );
+  const secondaryHasActive = navPlan.secondaryModules.some((item) =>
+    matchesNavView(item, currentView)
+  );
+
+  // Android hardware / gesture Back button closes Options sheet cleanly instead of exiting
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isMoreOpen && !pushedHistoryRef.current) {
+      window.history.pushState({ vsbecOptionsOpen: true }, '');
+      pushedHistoryRef.current = true;
+    }
+
+    const handlePopState = () => {
+      if (pushedHistoryRef.current) {
+        pushedHistoryRef.current = false;
+        setIsMoreOpen(false);
+        setSearchQuery('');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [isMoreOpen]);
+
+  const closeOptionsSheet = () => {
+    setIsMoreOpen(false);
+    setSearchQuery('');
+    if (pushedHistoryRef.current && typeof window !== 'undefined') {
+      pushedHistoryRef.current = false;
+      if (window.history.state?.vsbecOptionsOpen) {
+        window.history.back();
+      }
+    }
+  };
+
+  const filteredSecondary = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return navPlan.secondaryModules;
+    return navPlan.secondaryModules.filter((m) => {
+      const title = (m.shortLabel || m.label).toLowerCase();
+      return title.includes(q) || m.description.toLowerCase().includes(q);
+    });
+  }, [navPlan.secondaryModules, searchQuery]);
+
+  const groupedModules = useMemo(() => {
+    return GROUP_ORDER.map((groupId) => ({
+      groupId,
+      title: NAV_GROUP_LABELS[groupId],
+      items: filteredSecondary.filter((item) => item.group === groupId),
+    })).filter((g) => g.items.length > 0);
+  }, [filteredSecondary]);
+
+  const isAcademicStudent = isStudentOnly || isCoordinator;
+
   return (
     <>
-      {/* Fixed Floating Bottom Navigation Dock (Visible on Mobile / Tablet < 1024px) */}
+      {/* Fixed Bottom Navigation Dock (< 1024px) */}
       <nav
         aria-label="Mobile Bottom Navigation"
-        className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white/95 dark:bg-[#121217]/95 backdrop-blur-lg border-t border-zinc-200/90 dark:border-zinc-800/90 shadow-[0_-4px_24px_rgba(0,0,0,0.06)] px-2 py-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white/95 dark:bg-[#121217]/95 backdrop-blur-lg border-t border-zinc-200/90 dark:border-zinc-800/90 shadow-[0_-4px_24px_rgba(0,0,0,0.06)] px-1.5 py-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
       >
         <div className="grid grid-cols-5 items-center max-w-lg mx-auto">
-          {primaryItems.map((item) => {
-            const isActive = !item.isMore && currentView === item.view;
-            const hasBadge = Boolean(item.badge && item.badge > 0);
+          {navPlan.primaryItems.map((item) => {
+            const isActive = item.isMore
+              ? isMoreOpen || (!primaryHasActive && secondaryHasActive)
+              : matchesNavView(item, currentView);
+            const numericBadge = item.numericBadge || 0;
+            const hasBadge = numericBadge > 0;
 
             return (
               <button
@@ -314,49 +228,46 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                   if (item.isMore) {
                     setIsMoreOpen(true);
                   } else if (item.view) {
+                    if (isMoreOpen) closeOptionsSheet();
                     onSelectView(item.view);
                   }
                 }}
                 className={cn(
-                  "relative flex flex-col items-center justify-center py-1 px-1 rounded-2xl transition-all duration-200 select-none active:scale-95 group",
+                  'relative flex flex-col items-center justify-center min-h-[48px] py-1 px-1 rounded-2xl transition-all duration-200 select-none active:scale-95 group cursor-pointer',
                   isActive
-                    ? "text-zinc-950 dark:text-white"
-                    : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+                    ? 'text-zinc-950 dark:text-white'
+                    : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
                 )}
                 aria-label={item.label}
+                aria-expanded={item.isMore ? isMoreOpen : undefined}
               >
-                {/* Active Indicator Background Pill */}
                 {isActive && (
                   <motion.div
                     layoutId="mobileNavActivePill"
-                    className="absolute inset-x-1.5 inset-y-0.5 bg-zinc-100 dark:bg-zinc-800/90 rounded-xl -z-10"
+                    className="absolute inset-x-1 inset-y-0.5 bg-zinc-100 dark:bg-zinc-800/90 rounded-xl -z-10"
                     transition={{ type: 'spring', damping: 25, stiffness: 350 }}
                   />
                 )}
 
-                {/* Icon Container with Badge */}
                 <div className="relative flex items-center justify-center w-7 h-7">
-                  {item.icon}
+                  {renderNavIcon(item.iconKey, 20)}
 
-                  {/* Pending Badge */}
                   {hasBadge && (
-                    <span className="absolute -top-1 -right-2 min-w-[18px] h-[18px] px-1 bg-rose-500 text-[10px] font-black text-white rounded-full flex items-center justify-center border-2 border-white dark:border-[#121217] shadow-xs animate-in zoom-in-50">
-                      {item.badge! > 99 ? '99+' : item.badge}
+                    <span className="absolute -top-1 -right-2 min-w-[18px] h-[18px] px-1 bg-rose-500 text-[10px] font-black text-white rounded-full flex items-center justify-center border-2 border-white dark:border-[#121217] shadow-xs">
+                      {numericBadge > 99 ? '99+' : numericBadge}
                     </span>
                   )}
                 </div>
 
-                {/* Label */}
                 <span
                   className={cn(
-                    "text-[10px] tracking-tight mt-0.5 truncate max-w-full leading-tight",
-                    isActive ? "font-black" : "font-semibold"
+                    'text-[10px] tracking-tight mt-0.5 truncate max-w-full leading-tight',
+                    isActive ? 'font-black' : 'font-semibold'
                   )}
                 >
                   {item.label}
                 </span>
 
-                {/* Active Underline Dot */}
                 {isActive && (
                   <span className="w-1 h-1 bg-zinc-900 dark:bg-zinc-100 rounded-full mt-0.5" />
                 )}
@@ -366,98 +277,212 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         </div>
       </nav>
 
-      {/* "More" Action Sheet: iOS-inspired Bottom Sheet Modal */}
+      {/* Redesigned Categorized Mobile "Options" Menu Sheet */}
       <FloatingModal
         isOpen={isMoreOpen}
-        onClose={() => setIsMoreOpen(false)}
-        title="Application Modules"
-        description={`${getRoleDisplayName()} • All accessible modules`}
+        onClose={closeOptionsSheet}
+        title="Options & Modules"
+        description={`${getRoleDisplayName()} • Quick access launcher`}
         icon={<GraduationCap size={22} className="text-indigo-600 dark:text-indigo-400" />}
         maxWidth="lg"
       >
         <div className="space-y-4">
-          {/* User Role Card */}
-          <div className="p-3.5 bg-zinc-50 dark:bg-[#181820] rounded-2xl border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between">
-            <div className="min-w-0 pr-2">
-              <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block">Logged In As</span>
-              <p className="text-sm font-extrabold text-zinc-900 dark:text-white truncate">{user?.full_name || 'User'}</p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">{user?.email}</p>
+          {/* Compact User Identity Card */}
+          <div className="p-3.5 bg-zinc-50 dark:bg-[#181820] rounded-2xl border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-full bg-indigo-600 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
+                {(user?.full_name || 'U').charAt(0).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold text-zinc-900 dark:text-white truncate">
+                  {user?.full_name || 'User'}
+                </p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                  {user?.register_number ? `${user.register_number} · ` : ''}
+                  {user?.email}
+                </p>
+              </div>
             </div>
-            <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800 shrink-0">
-              {getRoleDisplayName()}
-            </span>
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800">
+                {getRoleDisplayName()}
+              </span>
+              {isAcademicStudent && onOpenTelegramModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeOptionsSheet();
+                    onOpenTelegramModal();
+                  }}
+                  className={cn(
+                    'inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border cursor-pointer transition',
+                    user?.telegram_chat_id
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                      : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800'
+                  )}
+                >
+                  {user?.telegram_chat_id ? (
+                    <>
+                      <CheckCircle2 size={10} /> Telegram On
+                    </>
+                  ) : (
+                    <>
+                      <Send size={10} /> Link Telegram
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Secondary Modules Grid */}
-          <div className="space-y-2">
-            <p className="text-xs font-bold text-zinc-400 uppercase tracking-wider px-1">Modules</p>
-            <div className="grid grid-cols-1 gap-2">
-              {secondaryModules.map((module) => {
-                const isActive = currentView === module.view;
-                return (
-                  <button
-                    key={module.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectView(module.view);
-                      setIsMoreOpen(false);
-                    }}
-                    className={cn(
-                      "w-full p-3 rounded-2xl border transition-all text-left flex items-center justify-between gap-3 group cursor-pointer",
-                      isActive
-                        ? "bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 border-zinc-900 dark:border-white shadow-sm"
-                        : "bg-white dark:bg-[#141419] hover:bg-zinc-50 dark:hover:bg-[#1a1a22] text-zinc-800 dark:text-zinc-200 border-zinc-200/80 dark:border-zinc-800"
-                    )}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={cn(
-                          "w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border transition-colors",
-                          isActive
-                            ? "bg-white/10 dark:bg-black/10 border-white/20 dark:border-black/20 text-white dark:text-zinc-900"
-                            : "bg-zinc-50 dark:bg-[#1b1b24] border-zinc-200/60 dark:border-zinc-800"
-                        )}
-                      >
-                        {module.icon}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold truncate leading-tight">{module.label}</span>
-                          {module.badge !== undefined && (
-                            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-rose-500 text-white">
-                              {module.badge}
-                            </span>
-                          )}
-                        </div>
-                        <p
+          {/* Quick Module Filter for Large Roles */}
+          {navPlan.secondaryModules.length >= 6 && (
+            <div className="relative">
+              <Search
+                size={16}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search menu options..."
+                aria-label="Search menu options"
+                className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-zinc-50 dark:bg-[#181820] border border-zinc-200 dark:border-zinc-800 text-base md:text-sm font-medium text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Categorized 2-Column App-Grid Tiles */}
+          {groupedModules.length === 0 ? (
+            <div className="py-8 text-center text-xs font-semibold text-zinc-400">
+              No menu options match &ldquo;{searchQuery}&rdquo;.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {groupedModules.map((group) => (
+                <div key={group.groupId} className="space-y-2">
+                  <p className="text-[11px] font-extrabold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider px-1">
+                    {group.title}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {group.items.map((module) => {
+                      const isActive = matchesNavView(module, currentView);
+                      const displayLabel = module.shortLabel || module.label;
+
+                      return (
+                        <button
+                          key={module.id}
+                          type="button"
+                          onClick={() => {
+                            closeOptionsSheet();
+                            onSelectView(module.view);
+                          }}
                           className={cn(
-                            "text-xs mt-0.5 truncate font-medium",
-                            isActive ? "text-white/80 dark:text-zinc-700" : "text-zinc-500 dark:text-zinc-400"
+                            'relative min-h-[72px] p-3 rounded-2xl border text-left flex flex-col justify-between gap-2 transition-all active:scale-[0.98] cursor-pointer',
+                            isActive
+                              ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 border-zinc-900 dark:border-white shadow-sm'
+                              : 'bg-white dark:bg-[#16161d] hover:bg-zinc-50 dark:hover:bg-[#1e1e28] text-zinc-900 dark:text-zinc-100 border-zinc-200/90 dark:border-zinc-800'
                           )}
                         >
-                          {module.description}
-                        </p>
-                      </div>
-                    </div>
-                    <ChevronRight
-                      size={18}
-                      className={cn(
-                        "shrink-0 transition-transform group-hover:translate-x-0.5",
-                        isActive ? "text-white dark:text-zinc-900" : "text-zinc-400"
-                      )}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                          <div className="flex items-start justify-between gap-2 w-full">
+                            <div
+                              className={cn(
+                                'w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border',
+                                isActive
+                                  ? 'bg-white/15 dark:bg-zinc-900/10 border-white/20 dark:border-zinc-900/20 text-white dark:text-zinc-900'
+                                  : 'bg-zinc-50 dark:bg-[#1e1e28] border-zinc-200/70 dark:border-zinc-800'
+                              )}
+                            >
+                              {renderNavIcon(
+                                module.iconKey,
+                                18,
+                                isActive ? undefined : module.colorClass
+                              )}
+                            </div>
 
-          {/* Logout Section */}
-          <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                            {module.badge !== undefined && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white leading-none shadow-2xs">
+                                {module.badge}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="min-w-0">
+                            <span className="text-xs font-extrabold block truncate leading-tight">
+                              {displayLabel}
+                            </span>
+                            <span
+                              className={cn(
+                                'text-[10px] block truncate mt-0.5 font-medium',
+                                isActive
+                                  ? 'text-white/75 dark:text-zinc-600'
+                                  : 'text-zinc-500 dark:text-zinc-400'
+                              )}
+                            >
+                              {module.description}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Legal Shortcuts & Logout */}
+          <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2.5">
+            {onOpenLegalModal && (
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeOptionsSheet();
+                    onOpenLegalModal('PRIVACY');
+                  }}
+                  className="py-2 px-2.5 rounded-xl bg-zinc-50 hover:bg-zinc-100 dark:bg-[#181820] dark:hover:bg-[#22222c] border border-zinc-200/80 dark:border-zinc-800 text-[11px] font-bold text-zinc-600 dark:text-zinc-300 flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Shield size={12} /> Privacy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeOptionsSheet();
+                    onOpenLegalModal('TERMS');
+                  }}
+                  className="py-2 px-2.5 rounded-xl bg-zinc-50 hover:bg-zinc-100 dark:bg-[#181820] dark:hover:bg-[#22222c] border border-zinc-200/80 dark:border-zinc-800 text-[11px] font-bold text-zinc-600 dark:text-zinc-300 flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <FileText size={12} /> Terms
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeOptionsSheet();
+                    onOpenLegalModal('SUPPORT');
+                  }}
+                  className="py-2 px-2.5 rounded-xl bg-zinc-50 hover:bg-zinc-100 dark:bg-[#181820] dark:hover:bg-[#22222c] border border-zinc-200/80 dark:border-zinc-800 text-[11px] font-bold text-zinc-600 dark:text-zinc-300 flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <HelpCircle size={12} /> Support
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => {
-                setIsMoreOpen(false);
+                closeOptionsSheet();
                 onLogout();
               }}
               className="w-full py-3 px-4 rounded-2xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/30 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-xs font-black transition-colors flex items-center justify-center gap-2 border border-rose-200/60 dark:border-rose-900/40 cursor-pointer"
@@ -473,4 +498,3 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 };
 
 export default MobileBottomNav;
-

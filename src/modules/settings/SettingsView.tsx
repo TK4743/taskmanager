@@ -22,6 +22,7 @@ import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { PageLayout } from '../../components/layout/PageLayout';
 import { getStudentRegisterNumber } from '../../components/common/helpers';
+import { copyToClipboardSafe } from '../../utils/clipboard';
 import { SystemAutomationControlsCard } from '../admin/SystemAutomationControlsCard';
 import type { User as UserType, ToastType } from '../../types';
 
@@ -551,9 +552,14 @@ export function SettingsView({
                         </div>
                         <button
                           type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(`/link ${studentRegNo}`);
-                            addToast(`Copied "/link ${studentRegNo}" to clipboard! Reply to @${telegramStats?.botUsername || 'IT_TaskManager_Alerts_bot'}.`, 'success');
+                          onClick={async () => {
+                            const ok = await copyToClipboardSafe(`/link ${studentRegNo}`);
+                            addToast(
+                              ok
+                                ? `Copied "/link ${studentRegNo}" to clipboard! Reply to @${telegramStats?.botUsername || 'IT_TaskManager_Alerts_bot'}.`
+                                : `Command: /link ${studentRegNo}`,
+                              ok ? 'success' : 'info'
+                            );
                           }}
                           className="text-xs font-bold text-sky-600 hover:text-sky-700 bg-sky-50 hover:bg-sky-100 px-3 py-1 rounded-lg border border-sky-200 transition-colors shrink-0 flex items-center gap-1"
                         >

@@ -122,7 +122,10 @@ function AppContent() {
         onSelectView={app.setView}
         user={app.user}
         pendingVerificationCount={app.pendingVerificationCount}
+        pendingIndustryCount={app.pendingIndustryList?.length || 0}
         onLogout={app.handleLogout}
+        onOpenTelegramModal={() => app.setShowTelegramLinkModal(true)}
+        onOpenLegalModal={(modalType) => app.setFooterModal(modalType)}
       />
 
       <GlobalModals app={app} />

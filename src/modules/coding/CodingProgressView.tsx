@@ -1228,10 +1228,73 @@ export function CodingProgressView({
               </div>
             </div>
 
-            {/* LeetCode Live Progress Monitor Table */}
+            {/* LeetCode Live Progress Monitor Table & Mobile Cards */}
             {leetcodeActiveTab === 'MONITOR' ? (
               <Card className="p-0 overflow-hidden border border-zinc-200 bg-white shadow-xs">
-                <div className="overflow-x-auto">
+                {/* Mobile Card View (< md) */}
+                <div className="md:hidden divide-y divide-zinc-200">
+                  {loadingLeetcode && sortedLeetcodeProgressList.length === 0 ? (
+                    <div className="px-4 py-10 text-center text-xs font-semibold text-zinc-500 flex items-center justify-center gap-2">
+                      <Loader2 size={16} className="animate-spin text-orange-500" />
+                      Loading LeetCode student progress...
+                    </div>
+                  ) : sortedLeetcodeProgressList.length === 0 ? (
+                    <div className="px-4 py-10 text-center text-xs font-semibold text-zinc-400">
+                      No LeetCode student records match the selected filters.
+                    </div>
+                  ) : (
+                    sortedLeetcodeProgressList.map((row) => {
+                      const isDaily = leetcodeViewType === 'DAILY';
+                      const solved = isDaily ? (row.solvedToday ?? 0) : (row.solvedThisWeek ?? 0);
+                      const target = isDaily ? (row.dailyTarget ?? 0) : (row.weeklyTarget ?? 0);
+                      const status = (isDaily ? row.dailyStatus : row.weeklyStatus) || 'PENDING';
+                      const displayStatus = status === 'COMPLETED' ? 'COMPLETED' : status === 'NO_TARGET' ? 'NO TARGET' : 'INCOMPLETE';
+                      const profileUrl = row.leetcodeUrl
+                        ? (row.leetcodeUrl.startsWith('http') ? row.leetcodeUrl : `https://leetcode.com/u/${row.leetcodeUrl}/`)
+                        : (row.leetcodeUsername
+                          ? (row.leetcodeUsername.startsWith('http') ? row.leetcodeUsername : `https://leetcode.com/u/${row.leetcodeUsername}/`)
+                          : null);
+
+                      return (
+                        <div key={row.studentId} className="p-3.5 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => handleViewStudentHistory(row)}
+                                className="text-xs font-extrabold text-zinc-900 hover:text-indigo-600 text-left truncate block cursor-pointer"
+                              >
+                                {row.fullName}
+                              </button>
+                              <p className="text-[10px] font-mono text-zinc-500 truncate">{row.registerNumber} · {row.className}</p>
+                            </div>
+                            <span className={cn(
+                              "text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0",
+                              displayStatus === 'COMPLETED' ? "bg-emerald-100 text-emerald-800" :
+                                displayStatus === 'NO TARGET' ? "bg-zinc-50 text-zinc-400" : "bg-orange-100 text-orange-800"
+                            )}>
+                              {displayStatus}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px]">
+                            {profileUrl ? (
+                              <a href={profileUrl} target="_blank" rel="noreferrer" className="font-bold text-orange-600 flex items-center gap-1 truncate">
+                                <Code size={12} /> {row.leetcodeUsername || 'Profile'} <ExternalLink size={10} />
+                              </a>
+                            ) : (
+                              <span className="text-zinc-400 font-medium">Not Linked</span>
+                            )}
+                            <span className="font-mono font-bold text-zinc-800 shrink-0">
+                              {isDaily ? 'Today' : 'Week'}: {solved}/{target}{isDaily ? ` · Yest: ${row.solvedYesterday ?? 0}` : ''}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full min-w-[850px] text-left border-collapse">
                     <thead>
                       <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
@@ -1347,7 +1410,37 @@ export function CodingProgressView({
               </Card>
             ) : (
               <Card className="p-0 overflow-hidden border border-zinc-200 bg-white shadow-xs">
-                <div className="overflow-x-auto">
+                {/* Mobile Target Cards (< md) */}
+                <div className="md:hidden divide-y divide-zinc-200">
+                  {leetcodeTargets.length === 0 ? (
+                    <div className="px-4 py-10 text-center text-xs font-semibold text-zinc-400">
+                      No active LeetCode target configurations found. Click "LeetCode Target" to add one.
+                    </div>
+                  ) : (
+                    leetcodeTargets.map((target) => (
+                      <div key={target.id} className="p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-black uppercase text-zinc-400">{target.scope_type || 'CLASS'}</span>
+                            <p className="text-xs font-extrabold text-zinc-900 truncate">{target.target_value_name || target.class_name || 'All Students'}</p>
+                          </div>
+                          {(isHOD || isAdmin) && (
+                            <button type="button" onClick={() => handleDeleteLeetcodeTarget(target.id)} className="text-zinc-400 hover:text-red-600 p-1" title="Delete Target">
+                              <Trash2 size={15} />
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                          <span className="text-orange-600">{target.daily_target} / day</span>
+                          <span className="text-indigo-600">{target.weekly_target} / week</span>
+                          <span className="text-zinc-500 font-medium">{target.start_date} to {target.end_date}</span>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full min-w-[700px] text-left border-collapse">
                     <thead>
                       <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
@@ -1602,9 +1695,67 @@ export function CodingProgressView({
               </div>
             </div>
 
-            {/* GitHub Live Progress Monitor Table */}
+            {/* GitHub Live Progress Monitor Table & Mobile Cards */}
             <Card className="p-0 overflow-hidden border border-zinc-200 bg-white shadow-xs">
-              <div className="overflow-x-auto">
+              {/* Mobile GitHub Cards (< md) */}
+              <div className="md:hidden divide-y divide-zinc-200">
+                {loadingGithub && sortedGithubProgressList.length === 0 ? (
+                  <div className="px-4 py-10 text-center text-xs font-semibold text-zinc-500 flex items-center justify-center gap-2">
+                    <Loader2 size={16} className="animate-spin text-indigo-500" />
+                    Loading GitHub student commits...
+                  </div>
+                ) : sortedGithubProgressList.length === 0 ? (
+                  <div className="px-4 py-10 text-center text-xs font-semibold text-zinc-400">
+                    No GitHub student records match the selected filters.
+                  </div>
+                ) : (
+                  sortedGithubProgressList.map((row) => {
+                    const commitsToday = row.commitsToday ?? row.dailyCommitCount ?? 0;
+                    const commitsThisWeek = row.commitsThisWeek ?? 0;
+                    const profileUrl = row.githubUsername
+                      ? (row.githubUsername.startsWith('http') ? row.githubUsername : `https://github.com/${row.githubUsername}`)
+                      : (row.githubUrl || null);
+
+                    return (
+                      <div key={row.studentId} className="p-3.5 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => handleViewStudentHistory(row)}
+                              className="text-xs font-extrabold text-zinc-900 hover:text-indigo-600 text-left truncate block cursor-pointer"
+                            >
+                              {row.fullName}
+                            </button>
+                            <p className="text-[10px] font-mono text-zinc-500 truncate">{row.registerNumber} · {row.className}</p>
+                          </div>
+                          <span className={cn(
+                            "text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0",
+                            row.syncStatus === 'SUCCESS' ? "bg-emerald-100 text-emerald-800" :
+                              row.syncStatus === 'NO_PROFILE' ? "bg-zinc-100 text-zinc-600" : "bg-amber-100 text-amber-800"
+                          )}>
+                            {row.syncStatus === 'SUCCESS' ? 'SYNCED' : row.syncStatus === 'NO_PROFILE' ? 'NO HANDLE' : 'PENDING'}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px]">
+                          {profileUrl ? (
+                            <a href={profileUrl} target="_blank" rel="noreferrer" className="font-bold text-indigo-600 flex items-center gap-1 truncate">
+                              <Github size={12} /> {row.githubUsername || 'GitHub'} <ExternalLink size={10} />
+                            </a>
+                          ) : (
+                            <span className="text-zinc-400 font-medium">Not Linked</span>
+                          )}
+                          <span className="font-mono font-bold text-zinc-800 shrink-0">
+                            {leetcodeViewType === 'DAILY' ? `Today: ${commitsToday}` : `Week: ${commitsThisWeek}`}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full min-w-[850px] text-left border-collapse">
                   <thead>
                     <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-bold uppercase tracking-wider text-zinc-500">

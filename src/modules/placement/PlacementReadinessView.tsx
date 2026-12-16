@@ -990,8 +990,65 @@ export const PlacementReadinessView: React.FC<PlacementReadinessViewProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse font-sans">
+                <>
+                  {/* Mobile Candidate Cards (< md) */}
+                  <div className="grid grid-cols-1 gap-3 md:hidden">
+                    {filteredStudents.map(s => (
+                      <div
+                        key={s.id}
+                        onClick={() => onViewStudentProfile?.(s)}
+                        className="p-3.5 rounded-2xl border border-zinc-200 bg-zinc-50/70 space-y-2.5 cursor-pointer active:scale-[0.99] transition"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {s.proctor_photo_url ? (
+                              <img src={s.proctor_photo_url} alt={s.full_name} className="w-9 h-9 rounded-full object-cover border border-zinc-300 shrink-0" />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-zinc-200 flex items-center justify-center text-xs font-bold text-zinc-700 shrink-0">
+                                {s.full_name?.charAt(0) || 'S'}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-xs font-extrabold text-zinc-900 truncate">{s.full_name}</p>
+                              <p className="text-[10px] text-zinc-500 font-mono truncate">{s.register_number} · {s.class_name}</p>
+                            </div>
+                          </div>
+                          <span className="text-sm font-black text-zinc-900 shrink-0">{s.readiness_score}%</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            {s.tier === 'TIER_1' ? 'Tier 1' : s.tier === 'TIER_2' ? 'Tier 2' : s.tier === 'TIER_3' ? 'Tier 3' : 'Action Req.'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-white border border-zinc-200 text-zinc-700">
+                            Apt: {s.aptitude_completed ? `${s.aptitude_score}%` : '—'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-white border border-zinc-200 text-zinc-700">
+                            LC: {s.leetcode_weekly_streak ?? s.pillars?.leetcode?.weekly_streak ?? 0}d/wk
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-white border border-zinc-200 text-zinc-700">
+                            Tasks: {s.task_completion_rate}%
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between pt-2 border-t border-zinc-200/80 text-[10px] text-zinc-500">
+                          <span className="truncate pr-2">{s.eligible_companies?.slice(0, 2).join(', ') || 'No company matches yet'}</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onViewStudentProfile?.(s);
+                            }}
+                            className="px-2.5 py-1 bg-zinc-900 text-white rounded-lg font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                          >
+                            <Eye size={11} /> Dossier
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table (>= md) */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse font-sans">
                     <thead>
                       <tr className="border-b border-zinc-200 bg-zinc-50 text-zinc-500 font-bold uppercase tracking-wider font-sans">
                         <th className="p-3">Candidate</th>
@@ -1143,7 +1200,8 @@ export const PlacementReadinessView: React.FC<PlacementReadinessViewProps> = ({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                  </div>
+                </>
               )}
             </div>
           </div>

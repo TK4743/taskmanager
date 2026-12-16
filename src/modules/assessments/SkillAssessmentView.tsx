@@ -2649,10 +2649,98 @@ export const SkillAssessmentView: React.FC<SkillAssessmentViewProps> = ({ user, 
               </div>
             </div>
 
-            {/* Results Table */}
-            <div className="bg-white border border-zinc-200 rounded-2xl p-6 shadow-sm space-y-4">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
+            {/* Results Table & Mobile Cards */}
+            <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4">
+              {(() => {
+                const filteredHodResults = studentResults.filter(s => {
+                  if (selectedResultTrack !== 'ALL' && s.track_type !== selectedResultTrack) return false;
+                  if (!searchQuery) return true;
+                  const q = searchQuery.toLowerCase();
+                  return s.student_name?.toLowerCase().includes(q) || s.register_number?.toLowerCase().includes(q);
+                });
+
+                return (
+                  <>
+                    {/* Mobile Card View (< md) */}
+                    <div className="grid grid-cols-1 gap-3 md:hidden">
+                      {filteredHodResults.length === 0 ? (
+                        <div className="py-8 text-center text-xs font-semibold text-zinc-400">
+                          No matching candidate assessment records.
+                        </div>
+                      ) : (
+                        filteredHodResults.map(r => {
+                          const passed = Number(r.score_percentage) >= (r.cutoff_percentage || 60);
+                          return (
+                            <div key={r.id} className="p-3.5 rounded-2xl border border-zinc-200 bg-zinc-50/70 space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {r.proctor_photo_url ? (
+                                    <img
+                                      src={r.proctor_photo_url}
+                                      alt={r.student_name}
+                                      className="w-9 h-9 rounded-full object-cover border border-zinc-300 shrink-0"
+                                    />
+                                  ) : (
+                                    <div className="w-9 h-9 rounded-full bg-zinc-200 flex items-center justify-center text-xs font-bold text-zinc-700 shrink-0">
+                                      {r.student_name?.charAt(0) || 'S'}
+                                    </div>
+                                  )}
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-extrabold text-zinc-900 truncate">{r.student_name}</p>
+                                    <p className="text-[10px] text-zinc-500 font-mono truncate">
+                                      {r.register_number} · {r.class_name || 'Unassigned'}
+                                    </p>
+                                  </div>
+                                </div>
+                                <span className={`px-2 py-0.5 rounded font-bold text-[10px] shrink-0 ${
+                                  passed
+                                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                    : 'bg-rose-50 text-rose-800 border border-rose-200'
+                                }`}>
+                                  {r.score_percentage}% · {passed ? 'PASSED' : 'REMEDIAL'}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between text-[11px] text-zinc-600">
+                                <span className="font-semibold truncate pr-2">{r.track_title || 'General Aptitude'}</span>
+                                <span className="font-mono shrink-0">{r.correct_count}/{r.total_questions} · {Math.floor(r.time_taken_seconds / 60)}m</span>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-200/80">
+                                <button
+                                  type="button"
+                                  onClick={() => setShowIntegrityModal(r)}
+                                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                                    !r.violation_count || r.violation_count === 0
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      : r.violation_count <= 2
+                                      ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                      : 'bg-rose-50 text-rose-700 border-rose-200'
+                                  }`}
+                                >
+                                  <ShieldAlert size={11} />
+                                  {!r.violation_count || r.violation_count === 0 ? 'Clean Proctor' : `${r.violation_count} Incident${r.violation_count > 1 ? 's' : ''}`}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadPdf(r)}
+                                  disabled={isGeneratingPdf === r.id}
+                                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Download size={11} />
+                                  <span>{isGeneratingPdf === r.id ? 'Building...' : 'Audit PDF'}</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {/* Desktop Table View (>= md) */}
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-zinc-200 bg-zinc-50 text-zinc-500 font-bold uppercase tracking-wider">
                       <th className="p-3">Candidate</th>
@@ -2751,7 +2839,10 @@ export const SkillAssessmentView: React.FC<SkillAssessmentViewProps> = ({ user, 
                       ))}
                   </tbody>
                 </table>
-              </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}

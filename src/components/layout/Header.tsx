@@ -3,6 +3,7 @@ import { Menu, FileDown, Send, CheckCircle2, Bell, CheckCheck, Check } from 'luc
 import { Button } from '../ui/Button';
 import ThemeToggle from './ThemeToggle';
 import { cn } from '../../lib/utils';
+import { getHeaderTitle } from '../../config/navigationConfig';
 import type { User, TeamInvitation, Notification } from '../../types';
 import { NotificationsDrawer } from '../modals/NotificationsDrawer';
 
@@ -79,31 +80,7 @@ export function Header({
               </button>
               <div className="min-w-0">
                 <h2 className="text-sm md:text-xl font-bold text-zinc-900 tracking-tight truncate">
-                  {(() => {
-                    if (isIndustry) {
-                      if (view === 'industry-portal' || view === 'dashboard') return 'Corporate Hiring & Assessments';
-                      if (view === 'users') return 'Candidate Talent Pool';
-                      if (view === 'settings') return 'Account Settings';
-                    }
-                    if (view === 'leetcode-targets' || view === 'coding-progress') {
-                      if (codingPlatformTab === 'LEETCODE') return 'LeetCode';
-                      if (codingPlatformTab === 'GITHUB') return 'GitHub';
-                      return 'Coding Progress';
-                    }
-                    if (view === 'departments') return 'Departments';
-                    if (view === 'industry-approvals') return 'Industry Partners';
-                    if (view === 'my-class') return 'My Class';
-                    if (view === 'notice-board') return 'Notice Board';
-                    if (view === 'analyzer') return 'Progress Analyzer';
-                    if (view === 'verification') return 'Verification';
-                    if (view === 'users') return 'User Management';
-                    if (view === 'skill-assessment') return 'Skill Assessment';
-                    if (view === 'placement-readiness') return 'Placement Rating';
-                    if (view === 'institutional-skill-heatmap') return 'Skill Heatmap';
-                    if (view === 'live-teaching-hub') return 'Live Teaching Hub';
-                    if (view === 'tasks') return 'Tasks';
-                    return view.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-                  })()}
+                  {getHeaderTitle(view, isIndustry, codingPlatformTab)}
                 </h2>
                 <p className="hidden sm:block text-xs font-semibold text-zinc-400 uppercase tracking-wider truncate">
                   {isIndustry ? 'IT Vault • Corporate Portal' : 'VSBEC IT Vault'}

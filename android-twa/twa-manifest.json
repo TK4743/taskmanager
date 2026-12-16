@@ -23,7 +23,7 @@
   },
   "appVersionName": "1.0.1",
   "appVersion": "1.0.1",
-  "appVersionCode": 2,
+  "appVersionCode": 3,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
   "webManifestUrl": "https://it-taskmanager.vercel.app/manifest.json",

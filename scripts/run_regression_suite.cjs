@@ -887,7 +887,7 @@ try {
       bundle: true,
       platform: 'node',
       format: 'cjs',
-      define: { 'import.meta.env': 'undefined' },
+      define: { 'import.meta.env': '{}' },
       write: false,
     });
     const mod = { exports: {} };
@@ -1053,7 +1053,7 @@ try {
     assert(
       Array.isArray(twaManifest.additionalTrustedOrigins) &&
       twaManifest.additionalTrustedOrigins.includes('taskmanagervsbec.vercel.app') &&
-      twaManifest.appVersionCode >= 2 &&
+      twaManifest.appVersionCode >= 3 &&
       /additional_trusted_origins/.test(stringsXml) &&
       /https:\/\/taskmanagervsbec\.vercel\.app/.test(stringsXml) &&
       /ADDITIONAL_TRUSTED_ORIGINS/.test(androidManifest) &&
@@ -1065,6 +1065,130 @@ try {
     );
   } catch (err) {
     console.error('  [ERROR] Group 10 failed:', err);
+    testsFailed++;
+  }
+
+  // ── TEST GROUP 11: Mobile Options Menu Bar, Table Cards & Desktop Exam Lock ──
+  console.log('\n--- Test Group 11: Mobile Options Menu Bar, Table Cards & Desktop Exam Lock ---');
+  try {
+    const esbuild = require('esbuild');
+    const navBundle = esbuild.buildSync({
+      entryPoints: [path.resolve('src/config/navigationConfig.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      define: { 'import.meta.env': '{}' },
+      write: false,
+    });
+    const navMod = { exports: {} };
+    const navFn = new Function('exports', 'require', 'module', navBundle.outputFiles[0].text);
+    navFn(navMod.exports, require, navMod);
+    const { buildMobileNavigationPlan, getHeaderTitle, matchesNavView } = navMod.exports;
+
+    const rbacBundle = esbuild.buildSync({
+      entryPoints: [path.resolve('src/lib/rbac.ts')],
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      write: false,
+    });
+    const rbacMod = { exports: {} };
+    const rbacFn = new Function('exports', 'require', 'module', rbacBundle.outputFiles[0].text);
+    rbacFn(rbacMod.exports, require, rbacMod);
+    const { canAccessView } = rbacMod.exports;
+
+    const roleSamples = [
+      { name: 'STUDENT', user: { id: 'u1', role: 'STUDENT', is_coordinator: false, full_name: 'Stu' } },
+      { name: 'COORDINATOR', user: { id: 'u2', role: 'STUDENT', is_coordinator: true, full_name: 'Coord' } },
+      { name: 'ADVISOR', user: { id: 'u3', role: 'CLASS_ADVISOR', full_name: 'Adv' } },
+      { name: 'FACULTY', user: { id: 'u4', role: 'FACULTY', full_name: 'Fac' } },
+      { name: 'HOD', user: { id: 'u5', role: 'HOD', full_name: 'Hod' } },
+      { name: 'SUPREME_ADMIN', user: { id: 'u6', role: 'SUPREME_ADMIN', full_name: 'Adm' } },
+      { name: 'INDUSTRY', user: { id: 'u7', role: 'INDUSTRY', full_name: 'HR' } },
+    ];
+
+    let allRolesValid = true;
+    for (const sample of roleSamples) {
+      const plan = buildMobileNavigationPlan(sample.user, {
+        pendingVerificationCount: 4,
+        pendingIndustryCount: 2,
+      });
+      const nonMore = plan.primaryItems.filter((i) => !i.isMore);
+      const allViews = [...nonMore.map((i) => i.view), ...plan.secondaryModules.map((i) => i.view)];
+      const uniqueViews = new Set(allViews);
+      if (
+        plan.primaryItems.length !== 5 ||
+        !plan.primaryItems[4].isMore ||
+        uniqueViews.size !== allViews.length ||
+        allViews.some((v) => !canAccessView(sample.user, v))
+      ) {
+        allRolesValid = false;
+      }
+    }
+    assert(
+      allRolesValid,
+      'buildMobileNavigationPlan generates 5 unique primary slots + authorized secondary modules across all 7 roles'
+    );
+
+    const coordPlan = buildMobileNavigationPlan(roleSamples[1].user);
+    const coordViews = [...coordPlan.primaryItems, ...coordPlan.secondaryModules].map((i) => i.view);
+    const hodPlan = buildMobileNavigationPlan(roleSamples[4].user, { pendingIndustryCount: 3 });
+    const hodViews = [...hodPlan.primaryItems, ...hodPlan.secondaryModules].map((i) => i.view);
+    const adminPlan = buildMobileNavigationPlan(roleSamples[5].user, { pendingVerificationCount: 5, pendingIndustryCount: 3 });
+    const adminViews = [...adminPlan.primaryItems, ...adminPlan.secondaryModules].map((i) => i.view);
+
+    assert(
+      !coordViews.includes('institutional-skill-heatmap') &&
+      coordViews.includes('skill-assessment') &&
+      hodViews.includes('skill-assessment') &&
+      hodPlan.hiddenBadgeCount === 3 &&
+      adminViews.includes('skill-assessment') &&
+      adminViews.includes('leetcode-targets') &&
+      adminPlan.hiddenBadgeCount === 3,
+      'Coordinator excludes heatmap; HOD/Admin include Skill Assessment & Options aggregates hidden pending badges'
+    );
+
+    assert(
+      getHeaderTitle('student-coding-assessments', false) === 'Coding Assessments' &&
+      getHeaderTitle('industry-reports', true) === 'HR Reports' &&
+      matchesNavView({ view: 'leetcode-targets', aliases: ['coding-progress'] }, 'coding-progress') === true,
+      'navigationConfig resolves mobile header titles and route alias highlighting'
+    );
+
+    // Confirm assessments remain strictly blocked on mobile devices
+    const deviceCheckSrc = fs.readFileSync(path.resolve('src/lib/deviceCheck.ts'), 'utf8');
+    const skillAssSrc = fs.readFileSync(path.resolve('src/modules/assessments/SkillAssessmentView.tsx'), 'utf8');
+    const codingAssSrc = fs.readFileSync(path.resolve('src/modules/assessments/StudentCodingAssessmentView.tsx'), 'utf8');
+    assert(
+      /mobileUARegex/.test(deviceCheckSrc) &&
+      /checkIsMobileOrTablet/.test(skillAssSrc) &&
+      /showMobileProhibitedModal/.test(skillAssSrc) &&
+      /checkIsMobileOrTablet/.test(codingAssSrc) &&
+      /showMobileProhibitedModal/.test(codingAssSrc),
+      'Mobile assessment test-taking stays strictly locked to Laptop/Desktop'
+    );
+
+    const mobileNavSrc = fs.readFileSync(path.resolve('src/components/layout/MobileBottomNav.tsx'), 'utf8');
+    const sidebarSrc = fs.readFileSync(path.resolve('src/components/layout/Sidebar.tsx'), 'utf8');
+    const heatmapSrc = fs.readFileSync(path.resolve('src/modules/analytics/InstitutionalSkillHeatmapView.tsx'), 'utf8');
+    const placementSrc = fs.readFileSync(path.resolve('src/modules/placement/PlacementReadinessView.tsx'), 'utf8');
+    const codingProgSrc = fs.readFileSync(path.resolve('src/modules/coding/CodingProgressView.tsx'), 'utf8');
+    const clipboardSrc = fs.readFileSync(path.resolve('src/utils/clipboard.ts'), 'utf8');
+
+    assert(
+      /grid-cols-2/.test(mobileNavSrc) &&
+      /popstate/.test(mobileNavSrc) &&
+      /onOpenLegalModal/.test(mobileNavSrc) &&
+      /dark:bg-\[#121217\]/.test(sidebarSrc) &&
+      /md:hidden/.test(skillAssSrc) &&
+      /md:hidden/.test(heatmapSrc) &&
+      /md:hidden/.test(placementSrc) &&
+      /md:hidden/.test(codingProgSrc) &&
+      /copyToClipboardSafe/.test(clipboardSrc),
+      'Mobile Options 2-col grid, Android back handler, dark drawer, wide table cards & safe clipboard are wired'
+    );
+  } catch (err) {
+    console.error('  [ERROR] Group 11 failed:', err);
     testsFailed++;
   } finally {
     console.log('\n==============================================================');

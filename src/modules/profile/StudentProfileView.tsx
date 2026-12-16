@@ -19,6 +19,7 @@ import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { getStudentRegisterNumber, getOptimizedImgUrl } from '../../components/common/helpers';
+import { copyToClipboardSafe } from '../../utils/clipboard';
 import type { User as UserType, ToastType } from '../../types';
 
 export function StudentProfileView({
@@ -817,9 +818,14 @@ export function StudentProfileView({
                         </a>
                         <button
                           type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(`/link ${effectiveRegNo}`);
-                            addToast(`Copied "/link ${effectiveRegNo}" to clipboard! Reply this to @${telegramStats?.botUsername || 'IT_TaskManager_Alerts_bot'} on Telegram.`, 'success');
+                          onClick={async () => {
+                            const ok = await copyToClipboardSafe(`/link ${effectiveRegNo}`);
+                            addToast(
+                              ok
+                                ? `Copied "/link ${effectiveRegNo}" to clipboard! Reply this to @${telegramStats?.botUsername || 'IT_TaskManager_Alerts_bot'} on Telegram.`
+                                : `Command: /link ${effectiveRegNo} — copy manually if clipboard is restricted.`,
+                              ok ? 'success' : 'info'
+                            );
                           }}
                           className="px-3 py-1.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 border border-zinc-200 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 shrink-0"
                         >
