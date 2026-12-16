@@ -173,7 +173,7 @@ flowchart TD
 
 ## License
 
-Copyright (c) 2024–2026 Tharunkumar K. All Rights Reserved. Licensed under a **Proprietary and Strictly Restricted Software License** — see [LICENSE.md](LICENSE.md) for full terms.
+Copyright (c) Tharunkumar K. All Rights Reserved. Licensed under a **Proprietary and Strictly Restricted Software License** — see [LICENSE.md](LICENSE.md) for full terms.
 
 <!--
 SEO & Recruiter Metadata:
