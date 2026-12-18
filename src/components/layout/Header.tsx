@@ -68,7 +68,7 @@ export function Header({
               <button
                 type="button"
                 onClick={handleToggleSidebar}
-                className="p-2 -ml-1 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0 flex items-center justify-center cursor-pointer"
+                className="hidden lg:flex p-2 -ml-1 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0 items-center justify-center cursor-pointer"
                 title={
                   (typeof window !== 'undefined' && window.innerWidth < 1024)
                     ? (isMobileSidebarOpen ? "Close navigation menu" : "Open navigation menu")
