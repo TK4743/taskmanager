@@ -385,7 +385,11 @@ const asyncHandler = (fn: (req: any, res: any, next: NextFunction) => Promise<an
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const JWT_SECRET = process.env.JWT_SECRET || 'vsbec_super_secret_jwt_key_2026';
+// SECURITY: Fail fast if JWT_SECRET is missing — never fall back to a hardcoded secret.
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  throw new Error('[SECURITY] JWT_SECRET environment variable is missing or too short (min 32 chars). Set a strong secret before starting the server.');
+}
 
 // ─── Real-Time SSE Hub & Event Broadcaster ──────────────────────────────────
 export interface SseClient {
@@ -686,8 +690,7 @@ async function startServer() {
         origin.startsWith('http://10.') ||
         origin.startsWith('http://172.') ||
         (process.env.FRONTEND_URL && origin === process.env.FRONTEND_URL) ||
-        origin.endsWith('.vercel.app') ||
-        origin.includes('vercel.app')
+        /^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(origin)
       ) {
         callback(null, true);
       } else {
@@ -1178,14 +1181,6 @@ async function startServer() {
     }
   };
 
-  // Explicit on-demand cache purge endpoint
-  app.all('/api/clear-cache', (req, res) => {
-    apiMemoryCache.clear();
-    userAuthCache.clear();
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.json({ success: true, message: 'All backend in-memory caches successfully purged and removed.' });
-  });
-
   /**
    * Universal In-App Notification Dispatcher
    * Inserts in-app notifications for any user role (Students, Advisors, Coordinators, HOD, Supreme Admin, Industry)
@@ -1239,8 +1234,8 @@ async function startServer() {
     if (!classIds || classIds.length === 0) return;
     try {
       const res = await pool.query(
-        `SELECT id FROM users WHERE class_id = ANY($1::uuid[]) AND role = 'CLASS_ADVISOR' ${excludeUserId ? `AND id != '${excludeUserId}'` : ''}`,
-        [classIds]
+        `SELECT id FROM users WHERE class_id = ANY($1::uuid[]) AND role = 'CLASS_ADVISOR'${excludeUserId ? ' AND id != $2' : ''}`,
+        excludeUserId ? [classIds, excludeUserId] : [classIds]
       );
       const uIds = res.rows.map(r => r.id);
       await createInAppNotification(uIds, message, type, title);
@@ -1390,6 +1385,14 @@ async function startServer() {
     }
     next();
   };
+  // Explicit on-demand cache purge endpoint
+  app.all('/api/clear-cache', authenticate, authorize(['SUPREME_ADMIN', 'HOD']), (req, res) => {
+    apiMemoryCache.clear();
+    userAuthCache.clear();
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json({ success: true, message: 'All backend in-memory caches successfully purged and removed.' });
+  });
+
 
   // Admin endpoint: On-demand database schema migration & tables initialization
   app.post('/api/admin/init-db', authenticate, authorize(['SUPREME_ADMIN']), asyncHandler(async (req: Request, res: Response) => {
@@ -1864,7 +1867,7 @@ async function startServer() {
           await bcrypt.compare(cleanPassword.toLowerCase(), user.password) ||
           await bcrypt.compare(cleanPassword.toUpperCase(), user.password);
       } else {
-        isPasswordValid = (cleanPassword === user.password) || (password === user.password);
+        isPasswordValid = false; // SECURITY: plaintext password comparison removed — bcrypt only
       }
     } catch {
       isPasswordValid = false;
@@ -1935,7 +1938,7 @@ async function startServer() {
       department_id: user.department_id,
       class_id: user.class_id,
       is_coordinator: Boolean(user.is_coordinator),
-    }, JWT_SECRET);
+    }, JWT_SECRET, { expiresIn: '7d' });
 
     const officialRegNo = user.register_number || user.username;
 
@@ -2006,7 +2009,7 @@ async function startServer() {
     await pool.query('UPDATE password_resets SET used = TRUE WHERE user_id = $1 AND used = FALSE', [user.id]);
 
     // Generate cryptographically random 6-digit numeric OTP
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpCode = crypto.randomInt(100000, 1000000).toString(); // SECURITY: CSPRNG
 
     // Insert new OTP with 10-minute expiry
     await pool.query(`
@@ -2152,7 +2155,7 @@ async function startServer() {
       department_id: user.department_id,
       class_id: user.class_id,
       is_coordinator: Boolean(user.is_coordinator),
-    }, JWT_SECRET);
+    }, JWT_SECRET, { expiresIn: '7d' });
 
     res.json({
       success: true,
@@ -2244,7 +2247,7 @@ async function startServer() {
     }
 
     // Cryptographic 6-digit OTP
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpCode = crypto.randomInt(100000, 1000000).toString(); // SECURITY: CSPRNG
     const hashedPassword = await bcrypt.hash(cleanPassword, 10);
 
     // Upsert into student_signup_otps
@@ -2316,7 +2319,7 @@ async function startServer() {
       });
     }
 
-    const newOtp = Math.floor(100000 + Math.random() * 900000).toString();
+    const newOtp = crypto.randomInt(100000, 1000000).toString(); // SECURITY: CSPRNG
     await pool.query(
       `UPDATE student_signup_otps 
        SET otp_code = $1, attempts = 0, expires_at = NOW() + INTERVAL '10 minutes', updated_at = NOW() 
@@ -10903,13 +10906,9 @@ async function startServer() {
   const verifyCronAuth = async (req: Request, res: Response): Promise<boolean> => {
     const cronSecret = process.env.CRON_SECRET;
     const authHeader = req.headers.authorization || (req.headers['x-cron-secret'] as string);
-    const querySecret = (req.query?.secret || req.query?.cron_secret) as string;
     if (cronSecret) {
-      if (
-        authHeader === cronSecret || 
-        authHeader === `Bearer ${cronSecret}` || 
-        querySecret === cronSecret
-      ) {
+      // SECURITY: header-only auth; query-param secrets are logged and forbidden
+      if (authHeader === cronSecret || authHeader === `Bearer ${cronSecret}`) {
         return true;
       }
     }
@@ -10923,13 +10922,52 @@ async function startServer() {
         }
       } catch (_) {}
     }
-    // On Vercel when CRON_SECRET is not set, Vercel crons still provide auth headers if configured
-    if (process.env.NODE_ENV === 'production' && !process.env.VERCEL) {
-      res.status(401).json({ error: 'Unauthorized: CRON_SECRET or Admin token required' });
-      return false;
-    }
-    return true;
+    // SECURITY: deny by default — CRON_SECRET or a valid admin JWT is always required
+    res.status(401).json({ error: 'Unauthorized: CRON_SECRET or Admin token required' });
+    return false;
   };
+
+  // 0. Live Updates Heartbeat (runs every minute via Vercel Cron) — keeps SSE clients warm & purges stale caches
+  app.all('/api/cron/live-sync', asyncHandler(async (req: Request, res: Response) => {
+    if (!(await verifyCronAuth(req, res))) return;
+
+    const startedAt = Date.now();
+    let activeClients = 0;
+
+    // Broadcast a lightweight heartbeat so connected SSE clients stay alive
+    // and any queued live events (tasks, notices, submissions) get flushed.
+    for (const [id, client] of sseClients.entries()) {
+      if (client.res.writableEnded || client.res.destroyed) {
+        sseClients.delete(id);
+        continue;
+      }
+      activeClients++;
+      try {
+        client.res.write(': heartbeat\n\n');
+        if (typeof (client.res as any).flush === 'function') (client.res as any).flush();
+      } catch {
+        sseClients.delete(id);
+      }
+    }
+
+    // Opportunistically purge expired in-memory cache entries to keep reads fresh
+    const now = Date.now();
+    let purged = 0;
+    for (const [key, entry] of apiMemoryCache.entries()) {
+      if ((entry as any)?.expiresAt && (entry as any).expiresAt < now) {
+        apiMemoryCache.delete(key);
+        purged++;
+      }
+    }
+
+    return res.json({
+      success: true,
+      timestamp: new Date().toISOString(),
+      activeSseClients: activeClients,
+      cacheEntriesPurged: purged,
+      durationMs: Date.now() - startedAt
+    });
+  }));
 
   // 1. Morning 7:50 AM IST Pre-Sync (Previous Day LeetCode & GitHub Sync + Catchup Backup)
   app.all('/api/cron/morning-sync', asyncHandler(async (req: Request, res: Response) => {
