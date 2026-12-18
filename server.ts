@@ -676,10 +676,7 @@ async function startServer() {
         'http://localhost:5173',
         'http://localhost:3000',
         'https://it-taskmanager.vercel.app',
-        'https://taskmanagervsbec.vercel.app',
-        'https://vsbec.unaux.com',
-        'http://it-taskmanager.mooo.com',
-        'https://it-taskmanager.mooo.com'
+        'https://taskmanagervsbec.vercel.app'
       ];
       if (
         !origin ||
