@@ -26,6 +26,7 @@ import { fileURLToPath } from 'url';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import cors from 'cors';
+import helmet from 'helmet';
 import multer from 'multer';
 import { v2 as cloudinary } from 'cloudinary';
 import { CloudinaryStorage } from 'multer-storage-cloudinary';
@@ -668,6 +669,7 @@ async function startServer() {
     }
   }));
   app.use(express.json({ limit: '10mb' }));
+  app.use(helmet({ contentSecurityPolicy: false }));
   app.use(cors({
     origin: function (origin, callback) {
       const allowedOrigins = [
@@ -1268,8 +1270,9 @@ async function startServer() {
   // Auth Middleware - Fetches dynamic permissions with 45s in-memory caching
   const authenticate = async (req: any, res: any, next: any) => {
     const authHeader = req.headers.authorization;
-    if (!authHeader) return res.status(401).json({ error: 'Unauthorized: No token provided' });
-    const token = authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : authHeader;
+    const cookieToken = (req.headers.cookie || '').split(';').map((c: string) => c.trim()).find((c: string) => c.startsWith('auth_token='))?.slice('auth_token='.length);
+    if (!authHeader && !cookieToken) return res.status(401).json({ error: 'Unauthorized: No token provided' });
+    const token = authHeader ? (authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : authHeader) : decodeURIComponent(cookieToken!);
     if (!token || token === 'null' || token === 'undefined' || token.trim() === '') {
       return res.status(401).json({ error: 'Unauthorized: Invalid token' });
     }
@@ -1709,7 +1712,7 @@ async function startServer() {
     res.json({ success: true, message: 'Push subscription registered successfully' });
   }));
 
-  app.post('/api/push/renew', asyncHandler(async (req: Request, res: Response) => {
+  app.post('/api/push/renew', authenticate, asyncHandler(async (req: Request, res: Response) => {
     const { oldEndpoint, newSubscription, userAgent } = req.body;
     if (!newSubscription || !newSubscription.endpoint || !newSubscription.keys) {
       return res.status(400).json({ error: 'Valid PushSubscription required' });
@@ -1940,6 +1943,7 @@ async function startServer() {
       is_coordinator: Boolean(user.is_coordinator),
     }, JWT_SECRET, { expiresIn: '7d' });
 
+    res.cookie('auth_token', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000, path: '/' });
     const officialRegNo = user.register_number || user.username;
 
     res.json({
@@ -2553,6 +2557,7 @@ async function startServer() {
     const user = userRes.rows[0];
     if (!user) return res.status(404).json({ error: 'User not found' });
 
+    res.cookie('auth_token', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000, path: '/' });
     const officialRegNo = user.register_number || user.username;
 
     const meData = {
@@ -3132,7 +3137,7 @@ async function startServer() {
     if (req.user.role === 'CLASS_ADVISOR' && targetUser.class_id?.toString() !== req.user.class_id?.toString())
       return res.status(403).json({ error: 'Forbidden' });
 
-    const newPass = targetUser.register_number || targetUser.username || 'welcome123';
+    const newPass = crypto.randomBytes(6).toString('base64url');
     const hashed = await bcrypt.hash(newPass, 10);
     await pool.query('UPDATE users SET password = $1, updated_at = NOW() WHERE id = $2', [hashed, req.params.id]);
     invalidateUserAuthCache(req.params.id);
@@ -9041,7 +9046,7 @@ async function startServer() {
   }));
 
   // TEMPORARY ADMIN ROUTE: Fix Anomalous Historical LeetCode Data
-  app.get('/api/admin/fix-anomalous-data', authenticate, authorize(['SUPREME_ADMIN']), asyncHandler(async (req: any, res: Response) => {
+  app.post('/api/admin/fix-anomalous-data', authenticate, authorize(['SUPREME_ADMIN']), asyncHandler(async (req: any, res: Response) => {
     // The previous sync bug caused total_solved to be incorrectly inserted into solved_today 
     // when a user first connected or their total count jumped. 
     // Since LeetCode's recent submissions maxes at 50, any solved_today > 30 is highly likely 
@@ -11845,7 +11850,7 @@ async function startServer() {
     let targetUserId = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || req.user.id);
 
     if (req.user.role !== 'STUDENT' && !req.query.user_id) {
-      const tharun = await pool.query("SELECT id FROM users WHERE register_number = '922524205171' LIMIT 1");
+      return res.status(400).json({ error: 'user_id query parameter is required for staff' });
       if (tharun.rows.length > 0) targetUserId = tharun.rows[0].id;
     }
 
@@ -11951,7 +11956,7 @@ async function startServer() {
     let targetUserId = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || req.user.id);
 
     if (req.user.role !== 'STUDENT' && !req.query.user_id) {
-      const tharun = await pool.query("SELECT id FROM users WHERE register_number = '922524205171' LIMIT 1");
+      return res.status(400).json({ error: 'user_id query parameter is required for staff' });
       if (tharun.rows.length > 0) targetUserId = tharun.rows[0].id;
     }
 
@@ -12718,7 +12723,7 @@ async function startServer() {
         if (regUser.rows.length > 0) targetUserId = regUser.rows[0].id;
       } else if (!req.query.user_id) {
         // Staff preview: default to Tharunkumar K or first student
-        const tharun = await pool.query("SELECT id FROM users WHERE register_number = '922524205171' OR email LIKE '%tharun%' LIMIT 1");
+        return res.status(400).json({ error: 'user_id or register_number query parameter is required for staff' });
         if (tharun.rows.length > 0) {
           targetUserId = tharun.rows[0].id;
         } else {
