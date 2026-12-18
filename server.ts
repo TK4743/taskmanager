@@ -1940,7 +1940,6 @@ async function startServer() {
       is_coordinator: Boolean(user.is_coordinator),
     }, JWT_SECRET, { expiresIn: '7d' });
 
-    res.cookie('auth_token', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000, path: '/' });
     const officialRegNo = user.register_number || user.username;
 
     res.json({
@@ -2554,7 +2553,6 @@ async function startServer() {
     const user = userRes.rows[0];
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    res.cookie('auth_token', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000, path: '/' });
     const officialRegNo = user.register_number || user.username;
 
     const meData = {
@@ -11844,11 +11842,11 @@ async function startServer() {
 
   // 6b. Retrieve All Assessment Marks & Attempt History for Students
   app.get('/api/assessment/my-results', authenticate, asyncHandler(async (req: any, res: any) => {
-    let targetUserId = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || req.user.id);
+    // SECURITY: Students always see only their own data. Staff must pass an explicit user_id.
+    const targetUserId = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || null);
 
-    if (req.user.role !== 'STUDENT' && !req.query.user_id) {
+    if (!targetUserId) {
       return res.status(400).json({ error: 'user_id query parameter is required for staff' });
-      if (tharun.rows.length > 0) targetUserId = tharun.rows[0].id;
     }
 
     if (!targetUserId) {
@@ -11950,11 +11948,11 @@ async function startServer() {
 
   // 7. Personalized AI Remedial Recommendations Engine (Curated Videos, Formulas, Quizzes)
   app.get('/api/assessment/remedial-plan', authenticate, asyncHandler(async (req: any, res: any) => {
-    let targetUserId = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || req.user.id);
+    // SECURITY: Students always see only their own data. Staff must pass an explicit user_id.
+    const targetUserId = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || null);
 
-    if (req.user.role !== 'STUDENT' && !req.query.user_id) {
+    if (!targetUserId) {
       return res.status(400).json({ error: 'user_id query parameter is required for staff' });
-      if (tharun.rows.length > 0) targetUserId = tharun.rows[0].id;
     }
 
     // Curated Knowledge Repository for Remedial Plans
@@ -12711,22 +12709,17 @@ async function startServer() {
   // Student's individual readiness profile
   // Student's individual readiness profile (100% Real Live Data)
   app.get('/api/placement/my-readiness', authenticate, asyncHandler(async (req: any, res: any) => {
-    let targetUserId = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || req.user.id);
+    // SECURITY: Students always see only their own profile. Staff must pass an explicit user_id or register_number.
+    let targetUserId = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || null);
 
     // If staff user wants to view a specific student by register number
     if (req.user.role !== 'STUDENT') {
       if (req.query.register_number) {
         const regUser = await pool.query("SELECT id FROM users WHERE register_number = $1 LIMIT 1", [req.query.register_number]);
         if (regUser.rows.length > 0) targetUserId = regUser.rows[0].id;
-      } else if (!req.query.user_id) {
-        // Staff preview: default to Tharunkumar K or first student
+      }
+      if (!targetUserId) {
         return res.status(400).json({ error: 'user_id or register_number query parameter is required for staff' });
-        if (tharun.rows.length > 0) {
-          targetUserId = tharun.rows[0].id;
-        } else {
-          const fallback = await pool.query("SELECT id FROM users WHERE role = 'STUDENT' ORDER BY full_name ASC LIMIT 1");
-          if (fallback.rows.length > 0) targetUserId = fallback.rows[0].id;
-        }
       }
     }
 
