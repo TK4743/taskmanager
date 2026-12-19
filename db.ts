@@ -199,6 +199,7 @@ export async function initDB(forceMigration: boolean = false) {
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         title VARCHAR(255) NOT NULL,
         description TEXT,
+        target_audience VARCHAR(30) DEFAULT 'ALL',
         category VARCHAR(100),
         external_link VARCHAR(1000),
         deadline TIMESTAMP,
@@ -213,6 +214,8 @@ export async function initDB(forceMigration: boolean = false) {
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
+
+    await client.query(`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS target_audience VARCHAR(30) DEFAULT 'ALL';`);
 
     await client.query(`
       CREATE TABLE IF NOT EXISTS task_classes (
@@ -426,10 +429,17 @@ export async function initDB(forceMigration: boolean = false) {
         current_arrears INT DEFAULT 0,
         history_of_arrears INT DEFAULT 0,
         about_me TEXT,
+        tenth_percentage NUMERIC(5,2),
+        twelfth_percentage NUMERIC(5,2),
+        placement_status VARCHAR(20),
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
+
+    await client.query(`ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS tenth_percentage NUMERIC(5,2);`);
+    await client.query(`ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS twelfth_percentage NUMERIC(5,2);`);
+    await client.query(`ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS placement_status VARCHAR(20);`);
 
     await client.query(`
       CREATE TABLE IF NOT EXISTS student_skills (

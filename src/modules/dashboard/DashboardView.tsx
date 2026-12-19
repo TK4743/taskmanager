@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { API_URL } from '../../config';
 import { motion } from 'motion/react';
 import {
   Building2, UserCheck, GraduationCap, AlertTriangle, ClipboardList,
@@ -69,6 +70,24 @@ export function DashboardView({
   onOpenTelegramModal = () => {},
   addToast = () => {},
 }: DashboardViewProps) {
+  const [placementStats, setPlacementStats] = useState<{ willing_count: number; unwilling_count: number; unset_count: number; total_students: number } | null>(null);
+  const [placementYearFilter, setPlacementYearFilter] = useState('');
+  const [placementClassFilter, setPlacementClassFilter] = useState('');
+
+  useEffect(() => {
+    if (!token) return;
+    const params = new URLSearchParams();
+    if (placementYearFilter) params.set('year', placementYearFilter);
+    if (placementClassFilter) params.set('class_id', placementClassFilter);
+    const qs = params.toString();
+    fetch(`${API_URL}/api/placement-stats${qs ? `?${qs}` : ''}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      credentials: 'include',
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => { if (data) setPlacementStats(data); })
+      .catch(() => {});
+  }, [token, placementYearFilter, placementClassFilter]);
   const isAdmin = user?.role === 'SUPREME_ADMIN';
   const isHOD = user?.role === 'HOD';
   const isAdvisor = user?.role === 'CLASS_ADVISOR';
@@ -464,6 +483,58 @@ export function DashboardView({
                   className="w-full flex-1 flex flex-col"
                 >
                   <PageLayout>
+                    {placementStats && (
+                      <Card className="p-4 mb-6 border-zinc-200 dark:border-zinc-800">
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                          <div>
+                            <h3 className="text-sm font-bold text-zinc-900 dark:text-white">Placement Willingness</h3>
+                            <p className="text-xs text-zinc-500">Total Students: {placementStats.total_students}</p>
+                          </div>
+                          {!isAdvisor && !isStudent && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                value={placementYearFilter}
+                                onChange={(e) => {
+                                  setPlacementYearFilter(e.target.value);
+                                  setPlacementClassFilter('');
+                                }}
+                                className="h-8 px-2.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200"
+                              >
+                                <option value="">All Years</option>
+                                {Array.from(new Set(classes.map(c => c.year).filter(Boolean))).sort().map(yr => (
+                                  <option key={yr} value={String(yr)}>Year {yr}</option>
+                                ))}
+                              </select>
+                              <select
+                                value={placementClassFilter}
+                                onChange={(e) => setPlacementClassFilter(e.target.value)}
+                                className="h-8 px-2.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200"
+                              >
+                                <option value="">All Classes / Sections</option>
+                                {classes
+                                  .filter(c => !placementYearFilter || String(c.year) === placementYearFilter)
+                                  .map(c => (
+                                    <option key={c.id} value={String(c.id)}>{c.name}</option>
+                                  ))}
+                              </select>
+                            </div>
+                          )}
+                          <div className="flex items-center gap-3">
+                            <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 px-3 py-1">
+                              Willing: {placementStats.willing_count}
+                            </Badge>
+                            <Badge className="bg-rose-100 text-rose-800 border-rose-200 px-3 py-1">
+                              Unwilling: {placementStats.unwilling_count}
+                            </Badge>
+                            {placementStats.unset_count > 0 && (
+                              <Badge className="bg-zinc-100 text-zinc-700 border-zinc-200 px-3 py-1">
+                                Not Set: {placementStats.unset_count}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                      </Card>
+                    )}
                     {isLoading && users.length === 0 && tasks.length === 0 && submissions.length === 0 ? (
                       <div className="space-y-4 py-4">
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

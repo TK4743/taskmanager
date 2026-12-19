@@ -104,6 +104,7 @@ export function TasksView({
     department_id: '',
     class_ids: [] as (string | number)[],
     submission_type: 'INDIVIDUAL',
+    target_audience: 'ALL' as 'ALL' | 'PLACEMENT_WILLING' | 'PLACEMENT_UNWILLING',
     min_team_size: 2,
     max_team_size: 5
   });
@@ -945,6 +946,47 @@ export function TasksView({
                             </div>
 
                             {/* Task Submission Type Selector */}
+                            <div className="w-full bg-zinc-50 border border-zinc-200 rounded-xl p-4 md:col-span-2 space-y-3">
+                              <label className="text-xs font-bold text-zinc-600 uppercase tracking-widest block">
+                                Target Audience
+                              </label>
+                              <div className="flex items-center gap-6">
+                                <label className="flex items-center gap-2 cursor-pointer font-semibold text-sm text-zinc-800">
+                                  <input
+                                    type="radio"
+                                    name="target_audience"
+                                    value="ALL"
+                                    checked={newTask.target_audience === 'ALL'}
+                                    onChange={() => setNewTask(prev => ({ ...prev, target_audience: 'ALL' }))}
+                                    className="w-4 h-4 text-black border-zinc-300 focus:ring-black"
+                                  />
+                                  <span>All Students</span>
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer font-semibold text-sm text-zinc-800">
+                                  <input
+                                    type="radio"
+                                    name="target_audience"
+                                    value="PLACEMENT_WILLING"
+                                    checked={newTask.target_audience === 'PLACEMENT_WILLING'}
+                                    onChange={() => setNewTask(prev => ({ ...prev, target_audience: 'PLACEMENT_WILLING' }))}
+                                    className="w-4 h-4 text-emerald-600 border-zinc-300 focus:ring-emerald-500"
+                                  />
+                                  <span className="font-bold text-emerald-700">Placement Willing Only</span>
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer font-semibold text-sm text-zinc-800">
+                                  <input
+                                    type="radio"
+                                    name="target_audience"
+                                    value="PLACEMENT_UNWILLING"
+                                    checked={newTask.target_audience === 'PLACEMENT_UNWILLING'}
+                                    onChange={() => setNewTask(prev => ({ ...prev, target_audience: 'PLACEMENT_UNWILLING' }))}
+                                    className="w-4 h-4 text-rose-600 border-zinc-300 focus:ring-rose-500"
+                                  />
+                                  <span className="font-bold text-rose-700">Placement Unwilling Only</span>
+                                </label>
+                              </div>
+                            </div>
+
                             <div className="w-full bg-zinc-50 border border-zinc-200 rounded-xl p-4 md:col-span-2 space-y-3">
                               <label className="text-xs font-bold text-zinc-600 uppercase tracking-widest block">
                                 Task Submission Type

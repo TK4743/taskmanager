@@ -3357,9 +3357,15 @@ async function startServer() {
         FROM tasks t
         JOIN users u ON ${activeStudentSql}
         LEFT JOIN classes c ON u.class_id = c.id
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
         WHERE t.id = ANY($1::uuid[])
           AND ${taskScopeMatchSql}
           ${viewerFilterSql}
+          AND (
+            COALESCE(t.target_audience, 'ALL') = 'ALL'
+            OR (t.target_audience = 'PLACEMENT_WILLING' AND sp.placement_status = 'Willing')
+            OR (t.target_audience = 'PLACEMENT_UNWILLING' AND sp.placement_status = 'Unwilling')
+          )
         GROUP BY t.id
       `, queryParams)
     ]);
@@ -3431,7 +3437,17 @@ async function startServer() {
       `, [dbUser.id, dbUser.department_id]);
     }
 
-    const tasks = tasksRes.rows;
+    let tasks = tasksRes.rows;
+    if (dbUser.role === 'STUDENT') {
+      const profRes = await pool.query('SELECT placement_status FROM student_profiles WHERE user_id = $1 LIMIT 1', [dbUser.id]);
+      const placementStatus = profRes.rows[0]?.placement_status;
+      tasks = tasks.filter((t: any) => {
+        if (t.created_by === dbUser.id) return true;
+        if (t.target_audience === 'PLACEMENT_WILLING') return placementStatus === 'Willing';
+        if (t.target_audience === 'PLACEMENT_UNWILLING') return placementStatus === 'Unwilling';
+        return true;
+      });
+    }
     const taskIds = tasks.map((t: any) => t.id);
 
     const { countsMap, targetsMap } = await getTaskSubmissionMetrics(taskIds, dbUser);
@@ -3451,6 +3467,7 @@ async function startServer() {
       class_ids: t.class_ids,
       status: t.status,
       submission_type: t.submission_type || 'INDIVIDUAL',
+      target_audience: t.target_audience || 'ALL',
       min_team_size: t.min_team_size ?? 2,
       max_team_size: t.max_team_size ?? 5,
       created_at: t.created_at,
@@ -3473,6 +3490,54 @@ async function startServer() {
       screenshot_instructions: screenshotsRes.rows.map(r => r.screenshot_instruction.trim()),
       custom_field_labels: labelsRes.rows.map(r => r.custom_field_label.trim())
     });
+  }));
+
+  app.get('/api/placement-stats', authenticate, asyncHandler(async (req: any, res: Response) => {
+    const dbUser = req.user;
+    if (!dbUser) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { class_id, year } = req.query as { class_id?: string; year?: string };
+    let whereClause = `u.role = 'STUDENT'`;
+    const params: any[] = [];
+    if (dbUser.role === 'CLASS_ADVISOR' || dbUser.role === 'STUDENT') {
+      const effectiveClassId = await resolveAdvisorClassId(dbUser);
+      if (effectiveClassId) {
+        params.push(effectiveClassId);
+        whereClause += ` AND u.class_id = $${params.length}`;
+      } else if (dbUser.department_id) {
+        params.push(dbUser.department_id);
+        whereClause += ` AND u.department_id = $${params.length}`;
+      }
+    } else if (dbUser.role === 'HOD' && dbUser.department_id) {
+      params.push(dbUser.department_id);
+      whereClause += ` AND u.department_id = $${params.length}`;
+    }
+
+    if (class_id && dbUser.role !== 'CLASS_ADVISOR' && dbUser.role !== 'STUDENT') {
+      params.push(class_id);
+      whereClause += ` AND u.class_id = $${params.length}`;
+    }
+    if (year && dbUser.role !== 'CLASS_ADVISOR' && dbUser.role !== 'STUDENT') {
+      const parsedYear = parseInt(year, 10);
+      if (!Number.isNaN(parsedYear)) {
+        params.push(parsedYear);
+        whereClause += ` AND c.year = $${params.length}`;
+      }
+    }
+
+    const statsRes = await pool.query(`
+      SELECT
+        COUNT(*) FILTER (WHERE sp.placement_status = 'Willing')::int AS willing_count,
+        COUNT(*) FILTER (WHERE sp.placement_status = 'Unwilling')::int AS unwilling_count,
+        COUNT(*) FILTER (WHERE sp.placement_status IS NULL OR sp.placement_status NOT IN ('Willing', 'Unwilling'))::int AS unset_count,
+        COUNT(*)::int AS total_students
+      FROM users u
+      LEFT JOIN classes c ON u.class_id = c.id
+      LEFT JOIN student_profiles sp ON sp.user_id = u.id
+      WHERE ${whereClause}
+    `, params);
+
+    res.json(statsRes.rows[0] || { willing_count: 0, unwilling_count: 0, unset_count: 0, total_students: 0 });
   }));
 
   app.get('/api/tasks', authenticate, async (req: any, res) => {
@@ -3510,6 +3575,7 @@ async function startServer() {
     poster_url: z.string().refine(val => !val || isValidStrictUrl(val), { message: 'Invalid poster URL' }).optional().nullable(),
     poster_cloudinary_public_id: z.string().optional().nullable(),
     submission_type: z.string().optional().nullable(),
+    target_audience: z.enum(['ALL', 'PLACEMENT_WILLING', 'PLACEMENT_UNWILLING']).optional().nullable(),
     min_team_size: z.union([z.number(), z.string()]).optional().nullable(),
     max_team_size: z.union([z.number(), z.string()]).optional().nullable(),
   });
@@ -3558,6 +3624,7 @@ async function startServer() {
       class_ids: t.class_ids,
       status: t.status,
       submission_type: t.submission_type || 'INDIVIDUAL',
+      target_audience: t.target_audience || 'ALL',
       min_team_size: t.min_team_size ?? 2,
       max_team_size: t.max_team_size ?? 5,
       created_at: t.created_at,
@@ -3580,7 +3647,7 @@ async function startServer() {
       }
       return res.status(400).json({ error: errorMessage });
     }
-    const { title, description, category, external_link, deadline, screenshot_instruction, custom_field_label, department_id, class_ids, poster_url, poster_cloudinary_public_id, submission_type, min_team_size, max_team_size } = req.body;
+    const { title, description, category, external_link, deadline, screenshot_instruction, custom_field_label, department_id, class_ids, poster_url, poster_cloudinary_public_id, submission_type, min_team_size, max_team_size, target_audience } = req.body;
 
     if (req.user.role === 'STUDENT' && !req.user.is_coordinator)
       return res.status(403).json({ error: 'Only coordinators can post tasks' });
@@ -3631,6 +3698,7 @@ async function startServer() {
     const deadlineIsoForDb = parsedDeadline ? parsedDeadline.toISOString() : null;
 
     const cleanSubmissionType = (submission_type === 'TEAM') ? 'TEAM' : 'INDIVIDUAL';
+    const cleanTargetAudience = (target_audience === 'PLACEMENT_WILLING' || target_audience === 'PLACEMENT_UNWILLING') ? target_audience : 'ALL';
     const cleanMinTeam = parseInt(min_team_size, 10) || 2;
     const cleanMaxTeam = parseInt(max_team_size, 10) || 5;
 
@@ -3641,14 +3709,14 @@ async function startServer() {
         INSERT INTO tasks (
           title, description, category, external_link, deadline,
           screenshot_instruction, custom_field_label, created_by, department_id, status,
-          poster_url, poster_cloudinary_public_id, submission_type, min_team_size, max_team_size
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'OPEN', $10, $11, $12, $13, $14)
+          poster_url, poster_cloudinary_public_id, submission_type, min_team_size, max_team_size, target_audience
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'OPEN', $10, $11, $12, $13, $14, $15)
         RETURNING *
       `, [
         title, description, category, external_link, deadlineIsoForDb,
         screenshot_instruction, custom_field_label, dbUser.id, deptId,
         poster_url || null, poster_cloudinary_public_id || null,
-        cleanSubmissionType, cleanMinTeam, cleanMaxTeam
+        cleanSubmissionType, cleanMinTeam, cleanMaxTeam, cleanTargetAudience
       ]);
       const t = taskInsertRes.rows[0];
       let departmentName: string | null = null;
@@ -3756,6 +3824,7 @@ async function startServer() {
           class_ids: clsIds,
           status: t.status,
           submission_type: t.submission_type || 'INDIVIDUAL',
+      target_audience: t.target_audience || 'ALL',
           min_team_size: t.min_team_size || 2,
           max_team_size: t.max_team_size || 5,
           created_at: t.created_at,

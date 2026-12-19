@@ -6,7 +6,7 @@ import {
   X, Check, AlertTriangle, ExternalLink, Download, FileText,
   Clock, CheckCircle2, XCircle, Share2, Copy, Sparkles,
   Camera, Upload, Eye, Activity, ShieldCheck, ChevronRight,
-  Layers, Briefcase, Loader2, Trash2, Shield, Send, Plus
+  Layers, Briefcase, Loader2, Trash2, Shield, Send, Plus, Lock
 } from 'lucide-react';
 import { PageLayout } from '../../components/layout/PageLayout';
 import { API_URL } from '../../config';
