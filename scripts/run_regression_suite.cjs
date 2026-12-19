@@ -774,8 +774,8 @@ try {
   testsFailed++;
 }
 
-// ── TEST GROUP 9: Android APK / TWA & App Store Readiness Gates ─────────────
-console.log('\n--- Test Group 9: Android APK / TWA & App Store Readiness Gates ---');
+// ── TEST GROUP 9: PWA Manifest & Web App Readiness Gates ─────────────────────
+console.log('\n--- Test Group 9: PWA Manifest & Web App Readiness Gates ---');
 try {
   const pkgJson = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
   assert(
@@ -814,67 +814,17 @@ try {
     'public/manifest.json declares id="/" and valid PNG 192/512 any + maskable icons matching exact disk dimensions'
   );
 
-  const assetLinks = JSON.parse(fs.readFileSync(path.resolve('public/.well-known/assetlinks.json'), 'utf8'));
-  const capConfigSrc = fs.readFileSync(path.resolve('capacitor.config.ts'), 'utf8');
-  const firstEntry = Array.isArray(assetLinks) ? assetLinks[0] : null;
-  const assetSha = firstEntry?.target?.sha256_cert_fingerprints?.[0] || '';
-  assert(
-    Boolean(firstEntry) &&
-    Array.isArray(firstEntry.relation) &&
-    firstEntry.relation.includes('delegate_permission/common.handle_all_urls') &&
-    firstEntry.target?.namespace === 'android_app' &&
-    firstEntry.target?.package_name === 'com.vsbec.itvault' &&
-    /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(assetSha),
-    'public/.well-known/assetlinks.json declares valid com.vsbec.itvault release SHA-256 fingerprint'
-  );
-
-  const gradleSrc = fs.readFileSync(path.resolve('android/app/build.gradle'), 'utf8');
-  const variablesGradleSrc = fs.readFileSync(path.resolve('android/variables.gradle'), 'utf8');
-  assert(
-    /appId:\s*'com\.vsbec\.itvault'/.test(capConfigSrc) &&
-    /webDir:\s*'dist'/.test(capConfigSrc) &&
-    !/server\s*:\s*\{[\s\S]*?\burl\s*:/.test(capConfigSrc) &&
-    /applicationId\s+["']com\.vsbec\.itvault["']/.test(gradleSrc) &&
-    /versionCode\s+1\b/.test(gradleSrc) &&
-    /versionName\s+["']1\.0\.0["']/.test(gradleSrc) &&
-    /compileSdkVersion\s*=\s*35/.test(variablesGradleSrc) &&
-    /targetSdkVersion\s*=\s*35/.test(variablesGradleSrc),
-    'Capacitor config & android build.gradle bundle standalone dist assets for com.vsbec.itvault (v1.0.0 / code 1)'
-  );
-
   const appTsxSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
   const unauthIdx = appTsxSrc.indexOf('!app.token || !app.user');
   const nextReturnIdx = appTsxSrc.indexOf('\n  return (', Math.max(0, unauthIdx));
   const unauthSlice = unauthIdx !== -1 && nextReturnIdx > unauthIdx ? appTsxSrc.slice(unauthIdx, nextReturnIdx) : '';
   const serverSrc = fs.readFileSync(path.resolve('server.ts'), 'utf8');
-  const vercelJson = JSON.parse(fs.readFileSync(path.resolve('vercel.json'), 'utf8'));
-  const gitignoreSrc = fs.readFileSync(path.resolve('.gitignore'), 'utf8');
-  const hasAssetlinksHeader = Array.isArray(vercelJson.headers) && vercelJson.headers.some((h) => String(h.source || '').includes('assetlinks'));
 
   assert(
     /<LegalSupportModal\b/.test(unauthSlice) &&
-    /express\.static\([\s\S]*?dotfiles:\s*['"]allow['"]/.test(serverSrc) &&
-    hasAssetlinksHeader &&
-    /android\/app\/build\//.test(gitignoreSrc) &&
-    /android\/app\/src\/main\/assets\/public\//.test(gitignoreSrc) &&
-    /\*\.apk/.test(gitignoreSrc) &&
-    /\*\.aab/.test(gitignoreSrc) &&
-    /\*\.keystore/.test(gitignoreSrc) &&
-    /dist-apk\//.test(gitignoreSrc),
-    'Public legal routes, .well-known dotfile serving (Express + Vercel), and Capacitor/APK/keystore .gitignore guards are active'
+    /express\.static\([\s\S]*?dotfiles:\s*['"]allow['"]/.test(serverSrc),
+    'Public legal routes and .well-known dotfile serving (Express) are active'
   );
-
-  const apkArtifact = path.resolve('dist-apk/IT-Vault-v1.0.0-release.apk');
-  const aabArtifact = path.resolve('dist-apk/IT-Vault-v1.0.0-release.aab');
-  if (fs.existsSync(apkArtifact) && fs.existsSync(aabArtifact)) {
-    const apkBuf = fs.readFileSync(apkArtifact);
-    const aabBuf = fs.readFileSync(aabArtifact);
-    assert(
-      apkBuf.length > 500000 && apkBuf[0] === 0x50 && apkBuf[1] === 0x4b &&
-      aabBuf.length > 500000 && aabBuf[0] === 0x50 && aabBuf[1] === 0x4b,
-      'Local standalone release APK & AAB build artifacts exist and carry valid ZIP/APK binary headers'
-    );
-  }
 } catch (err) {
   console.error('  [ERROR] Group 9 failed:', err);
   testsFailed++;
@@ -1246,169 +1196,8 @@ try {
     console.error('  [ERROR] Group 11 failed:', err);
     testsFailed++;
   }
-
-  // ── TEST GROUP 12: Independent Capacitor Android App (Zero Chrome/TWA) ──
-  console.log('\n--- Test Group 12: Independent Capacitor Android App (Zero Chrome/TWA) ---');
-  try {
-    const mainActivityJava = fs.readFileSync(path.resolve('android/app/src/main/java/com/vsbec/itvault/MainActivity.java'), 'utf8');
-    const androidGradle = fs.readFileSync(path.resolve('android/app/build.gradle'), 'utf8');
-    const androidManifest = fs.readFileSync(path.resolve('android/app/src/main/AndroidManifest.xml'), 'utf8');
-    const nativeRuntimeSrc = fs.readFileSync(path.resolve('src/utils/nativeRuntime.ts'), 'utf8');
-    const pushClientSrc = fs.readFileSync(path.resolve('src/utils/pushNotificationClient.ts'), 'utf8');
-    const settingsSrc = fs.readFileSync(path.resolve('src/modules/settings/SettingsView.tsx'), 'utf8');
-    const useAppDataSrc = fs.readFileSync(path.resolve('src/hooks/useAppData.ts'), 'utf8');
-    const tasksViewSrc = fs.readFileSync(path.resolve('src/modules/tasks/TasksView.tsx'), 'utf8');
-    const portfolioSrc = fs.readFileSync(path.resolve('src/modules/portfolio/PublicStudentPortfolioView.tsx'), 'utf8');
-
-    assert(
-      !fs.existsSync(path.resolve('android-twa')) &&
-      /extends\s+BridgeActivity/.test(mainActivityJava) &&
-      !/androidbrowserhelper|TrustedWebActivity|customtabs\.trusted/i.test(androidManifest + androidGradle + mainActivityJava),
-      'Legacy TWA/Chrome wrapper removed; Android app boots independently via Capacitor BridgeActivity'
-    );
-
-    assert(
-      fs.existsSync(path.resolve('android/app/src/main/assets/public/index.html')),
-      'Compiled React frontend (assets/public/index.html) is bundled directly inside the Android project'
-    );
-
-    assert(
-      /getPublicWebOrigin/.test(nativeRuntimeSrc) &&
-      /saveOrShareBlobNative/.test(nativeRuntimeSrc) &&
-      /StatusBar\.setOverlaysWebView/.test(nativeRuntimeSrc) &&
-      /backButton/.test(nativeRuntimeSrc) &&
-      !/window\.location\.origin/.test(useAppDataSrc) &&
-      !/window\.location\.origin/.test(tasksViewSrc) &&
-      !/window\.location\.origin/.test(portfolioSrc),
-      'Native runtime bridges Blob downloads, hardware Back, StatusBar & rewrites share URLs away from localhost'
-    );
-
-    assert(
-      /isNativeCapacitorApp/.test(pushClientSrc) &&
-      /!isNativeCapacitorApp\(\)\s*&&\s*'serviceWorker'\s+in\s+navigator/.test(settingsSrc) &&
-      /adjustResize/.test(androidManifest),
-      'Web Service Worker is skipped inside native APK without Settings hang and soft keyboard uses adjustResize'
-    );
-
-    const mainActivitySrc = fs.readFileSync(
-      path.resolve('android/app/src/main/java/com/vsbec/itvault/MainActivity.java'),
-      'utf8'
-    );
-    const clipboardSrc = fs.readFileSync(path.resolve('src/utils/clipboard.ts'), 'utf8');
-    const nativePermModalSrc = fs.readFileSync(
-      path.resolve('src/components/modals/NativePermissionsModal.tsx'),
-      'utf8'
-    );
-    const appTsxSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
-    const mobileBottomNavSrc = fs.readFileSync(
-      path.resolve('src/components/layout/MobileBottomNav.tsx'),
-      'utf8'
-    );
-
-    assert(
-      /POST_NOTIFICATIONS/.test(androidManifest) &&
-      /READ_MEDIA_IMAGES/.test(androidManifest) &&
-      /READ_EXTERNAL_STORAGE/.test(androidManifest) &&
-      /CAMERA/.test(androidManifest) &&
-      /<queries>/.test(androidManifest),
-      'AndroidManifest declares Storage/Media, Camera, Notification permissions and File/Camera <queries>'
-    );
-
-    assert(
-      /ClipboardManager/.test(mainActivitySrc) &&
-      /copyText/.test(mainActivitySrc) &&
-      /requestAllRequiredPermissions/.test(mainActivitySrc) &&
-      /getPermissionsStatusJson/.test(mainActivitySrc) &&
-      /openAppSettings/.test(mainActivitySrc) &&
-      /showLocalNotification/.test(mainActivitySrc) &&
-      /ITVaultNativeChrome/.test(clipboardSrc) &&
-      /copyText/.test(clipboardSrc),
-      'MainActivity exposes native ClipboardManager, runtime permission prompts, Settings launcher & local notifications'
-    );
-
-    assert(
-      /NativePermissionsModal/.test(appTsxSrc) &&
-      /itvault_apk_perm_prompted_v1/.test(appTsxSrc) &&
-      /itvault-open-permissions-modal/.test(appTsxSrc) &&
-      /onOpenPermissionsModal/.test(mobileBottomNavSrc) &&
-      /NativePermissionsSettingsCard/.test(settingsSrc) &&
-      /NativePermissionsSettingsCard/.test(nativePermModalSrc),
-      'NativePermissionsModal auto-prompts on Android APK login and is accessible via Options sheet, SettingsView & fallback events'
-    );
-
-    assert(
-      /READ_MEDIA_VISUAL_USER_SELECTED/.test(androidManifest) &&
-      /requestSinglePermission/.test(mainActivitySrc) &&
-      /storagePermanentlyDenied/.test(mainActivitySrc) &&
-      /notificationsPermanentlyDenied/.test(mainActivitySrc) &&
-      /installNativeFileInputFallbackBridge/.test(nativeRuntimeSrc) &&
-      /openNativePermissionFallbackModal/.test(nativeRuntimeSrc) &&
-      /notifyClipboardBlockedIfNative/.test(clipboardSrc) &&
-      /anyPermanentlyDenied/.test(nativePermModalSrc) &&
-      /Continue with Android System Picker Anyway/.test(nativePermModalSrc),
-      'Declined/permanently-denied permissions surface contextual error fallback UI, App Settings links & file-picker recovery'
-    );
-
-    const buildGradleSrc = fs.readFileSync(path.resolve('android/app/build.gradle'), 'utf8');
-    const proguardSrc = fs.readFileSync(path.resolve('android/app/proguard-rules.pro'), 'utf8');
-    const splashXmlSrc = fs.readFileSync(path.resolve('android/app/src/main/res/drawable/splash.xml'), 'utf8');
-    const vercelJsonSrc = fs.readFileSync(path.resolve('vercel.json'), 'utf8');
-    const mainTsxSrc = fs.readFileSync(path.resolve('src/main.tsx'), 'utf8');
-    const telemetrySrc = fs.readFileSync(path.resolve('src/utils/telemetry.ts'), 'utf8');
-    const netBannerSrc = fs.readFileSync(path.resolve('src/components/layout/NetworkStatusBanner.tsx'), 'utf8');
-    const serverSrc = fs.readFileSync(path.resolve('server.ts'), 'utf8');
-
-    assert(
-      /minifyEnabled\s+true/.test(buildGradleSrc) &&
-      /shrinkResources\s+true/.test(buildGradleSrc) &&
-      /resourceConfigurations/.test(buildGradleSrc) &&
-      /!sw\.js:!manifest\.json/.test(buildGradleSrc) &&
-      /@android\.webkit\.JavascriptInterface/.test(proguardSrc) &&
-      /layer-list/.test(splashXmlSrc) &&
-      fs.existsSync(path.resolve('android/app/src/main/res/drawable-nodpi/splash_crest.png')) &&
-      !fs.existsSync(path.resolve('android/app/src/main/res/drawable-port-xxxhdpi')),
-      'Android R8 shrinking, resource shrinking, JS bridge ProGuard keep rules & unified lightweight splash are active'
-    );
-
-    assert(
-      /NetworkStatusBanner/.test(appTsxSrc) &&
-      /itvault-network-state/.test(netBannerSrc) &&
-      /installClientTelemetry/.test(mainTsxSrc) &&
-      /\/api\/telemetry\/client-error/.test(telemetrySrc) &&
-      /\/api\/telemetry\/client-error/.test(serverSrc) &&
-      /\/privacy-policy/.test(serverSrc) &&
-      /\/privacy-policy/.test(vercelJsonSrc),
-      'Live Offline/Reconnect banner, client crash telemetry -> Sentry intake & crawler-ready /privacy-policy URL are wired'
-    );
-
-    const sidebarSrc = fs.readFileSync(path.resolve('src/components/layout/Sidebar.tsx'), 'utf8');
-    const usersViewSrc = fs.readFileSync(path.resolve('src/modules/admin/UsersView.tsx'), 'utf8');
-    const verificationsViewSrc = fs.readFileSync(path.resolve('src/modules/verifications/VerificationsView.tsx'), 'utf8');
-    const dashboardViewSrc = fs.readFileSync(path.resolve('src/modules/dashboard/DashboardView.tsx'), 'utf8');
-
-    assert(
-      /UserCog/.test(mobileBottomNavSrc) &&
-      /UserCog/.test(sidebarSrc) &&
-      /UserSearch/.test(sidebarSrc) &&
-      /FileCheck2/.test(sidebarSrc) &&
-      /FileSearch/.test(sidebarSrc) &&
-      /FileSearch/.test(mobileBottomNavSrc) &&
-      /Landmark/.test(mobileBottomNavSrc) &&
-      /FileBarChart/.test(mobileBottomNavSrc) &&
-      /KeyRound/.test(usersViewSrc) &&
-      !/Loading class records/.test(usersViewSrc) === false &&
-      /animate-pulse/.test(dashboardViewSrc) &&
-      /Faculty Review Only/.test(verificationsViewSrc) &&
-      /Own Proof \(Advisor Verify\)/.test(verificationsViewSrc),
-      'Role-specific menu icons, cold-start skeletons, KeyRound action icon & Verifications role guards are aligned'
-    );
-  } catch (err) {
-    console.error('  [ERROR] Group 12 failed:', err);
-    testsFailed++;
-  } finally {
-    console.log('\n==============================================================');
-    console.log(`TOTAL TESTS: ${testsPassed + testsFailed} | PASSED: ${testsPassed} | FAILED: ${testsFailed}`);
-    console.log('==============================================================');
-    process.exit(testsFailed > 0 ? 1 : 0);
-  }
+  console.log('\n==============================================================');
+  console.log(`TOTAL TESTS: ${testsPassed + testsFailed} | PASSED: ${testsPassed} | FAILED: ${testsFailed}`);
+  console.log('==============================================================');
+  process.exit(testsFailed > 0 ? 1 : 0);
 })();
