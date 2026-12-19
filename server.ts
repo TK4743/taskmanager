@@ -6794,10 +6794,12 @@ async function startServer() {
               SELECT u.id, u.username, u.full_name, u.email, u.role, u.register_number, u.gender, u.is_coordinator,
                      u.status, u.is_approved, u.is_active,
                      u.department_id, u.class_id, COALESCE(u.avatar_url, u.profile_picture) as avatar_url,
+                     sp.placement_status,
                      d.name as department_name, c.name as class_name, c.year as class_year
               FROM users u
               LEFT JOIN departments d ON u.department_id = d.id
               LEFT JOIN classes c ON u.class_id = c.id
+              LEFT JOIN student_profiles sp ON sp.user_id = u.id
               WHERE u.role != 'SUPREME_ADMIN'
               ORDER BY u.role ASC, c.year ASC NULLS LAST, c.name ASC NULLS LAST, u.register_number ASC NULLS LAST, u.full_name ASC
             `);
@@ -6806,10 +6808,12 @@ async function startServer() {
               SELECT u.id, u.username, u.full_name, u.email, u.role, u.register_number, u.gender, u.is_coordinator,
                      u.status, u.is_approved, u.is_active,
                      u.department_id, u.class_id, COALESCE(u.avatar_url, u.profile_picture) as avatar_url,
+                     sp.placement_status,
                      d.name as department_name, c.name as class_name, c.year as class_year
               FROM users u
               LEFT JOIN departments d ON u.department_id = d.id
               LEFT JOIN classes c ON u.class_id = c.id
+              LEFT JOIN student_profiles sp ON sp.user_id = u.id
               WHERE u.department_id = $1 AND u.role != 'SUPREME_ADMIN'
               ORDER BY u.role ASC, c.year ASC NULLS LAST, c.name ASC NULLS LAST, u.register_number ASC NULLS LAST, u.full_name ASC
             `, [dbUser.department_id]);
@@ -6824,9 +6828,11 @@ async function startServer() {
                 SELECT u.id, u.username, u.full_name, u.email, u.role, u.register_number, u.gender, u.is_coordinator,
                        u.status, u.is_approved, u.is_active,
                        u.department_id, u.class_id, COALESCE(u.avatar_url, u.profile_picture) as avatar_url,
+                       sp.placement_status,
                        c.name as class_name, c.year as class_year
                 FROM users u
                 LEFT JOIN classes c ON u.class_id = c.id
+                LEFT JOIN student_profiles sp ON sp.user_id = u.id
                 WHERE u.class_id = $1 AND u.role = 'STUDENT'
                 ORDER BY u.register_number ASC, u.full_name ASC
               `, [cid]);
@@ -6838,10 +6844,12 @@ async function startServer() {
               SELECT u.id, u.username, u.full_name, u.email, u.role, u.register_number, u.gender,
                      u.status, u.is_approved, u.is_active,
                      u.department_id, u.class_id, COALESCE(u.avatar_url, u.profile_picture) as avatar_url,
+                     sp.placement_status,
                      d.name as department_name, c.name as class_name, c.year as class_year
               FROM users u
               LEFT JOIN departments d ON u.department_id = d.id
               LEFT JOIN classes c ON u.class_id = c.id
+              LEFT JOIN student_profiles sp ON sp.user_id = u.id
               WHERE u.role = 'STUDENT' AND u.is_active = true
               ORDER BY c.year ASC NULLS LAST, c.name ASC NULLS LAST, u.register_number ASC NULLS LAST, u.full_name ASC
             `);
@@ -6850,9 +6858,11 @@ async function startServer() {
               uRes = await pool.query(`
                 SELECT u.id, u.full_name, u.register_number, u.role, u.class_id, u.department_id, u.gender, u.is_coordinator,
                        u.status, u.is_approved, u.is_active,
+                       sp.placement_status,
                        c.name as class_name, c.year as class_year
                 FROM users u
                 LEFT JOIN classes c ON u.class_id = c.id
+                LEFT JOIN student_profiles sp ON sp.user_id = u.id
                 WHERE u.class_id = $1 AND u.role = 'STUDENT'
                 ORDER BY u.register_number ASC
               `, [dbUser.class_id]);
