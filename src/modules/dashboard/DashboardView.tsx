@@ -499,7 +499,7 @@ export function DashboardView({
                   className="w-full flex-1 flex flex-col"
                 >
                   <PageLayout>
-                    {placementStats && (
+                    {placementStats && !isStudent && (
                       <Card className="p-4 mb-6 border-zinc-200 dark:border-zinc-800">
                         <div className="flex flex-wrap items-center justify-between gap-4">
                           <div>
