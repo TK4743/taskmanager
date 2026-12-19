@@ -124,19 +124,6 @@
       ]
     },
     {
-      "source": "/\\.well-known/assetlinks\\.json",
-      "headers": [
-        {
-          "key": "Content-Type",
-          "value": "application/json; charset=utf-8"
-        },
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=3600"
-        }
-      ]
-    },
-    {
       "source": "/(.*\\.(?:ico|png|jpg|jpeg|svg|webp|woff|woff2|ttf|json|xml|txt))",
       "headers": [
         {
