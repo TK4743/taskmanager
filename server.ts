@@ -3314,8 +3314,8 @@ async function startServer() {
     // CONSISTENCY: submission counts must respect the task's target_audience (matching the
     // targets query) — otherwise out-of-audience submissions inflate counts
     // (e.g. "18 / 16 submitted" on a PLACEMENT_WILLING task).
-    const audienceMatchSql = `
-      AND (
+    const audienceMatchSql = `r
+      (
         COALESCE(t.target_audience, 'ALL') = 'ALL'
         OR (t.target_audience = 'PLACEMENT_WILLING' AND sp.placement_status = 'Willing')
         OR (t.target_audience = 'PLACEMENT_UNWILLING' AND sp.placement_status = 'Unwilling')
