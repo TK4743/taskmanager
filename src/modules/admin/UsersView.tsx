@@ -60,6 +60,7 @@ export function UsersView({
   const [userYearFilter, setUserYearFilter] = useState('');
   const [userClassFilter, setUserClassFilter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [placementFilter, setPlacementFilter] = useState<'ALL' | 'Willing' | 'Unwilling' | 'Unset'>('ALL');
   const [studentFilter, setStudentFilter] = useState<'ALL' | 'APPROVED' | 'PENDING'>('ALL');
   const [userPage, setUserPage] = useState(1);
   const [isExportingBulkResumes, setIsExportingBulkResumes] = useState(false);
@@ -378,6 +379,20 @@ export function UsersView({
                           onChange={e => { setSearchTerm(e.target.value); setUserPage(1); }}
                         />
                       </div>
+                      {!isIndustry && (
+                        <div className="flex flex-wrap gap-2 items-center">
+                          <select
+                            className="px-3 py-2 rounded-xl border border-zinc-200 bg-white text-sm font-semibold text-zinc-700 focus:outline-none focus:ring-2 focus:ring-black/10"
+                            value={placementFilter}
+                            onChange={e => { setPlacementFilter(e.target.value as any); setUserPage(1); }}
+                          >
+                            <option value="ALL">All Placement Status</option>
+                            <option value="Willing">Placement Willing</option>
+                            <option value="Unwilling">Placement Unwilling</option>
+                            <option value="Unset">Not Set</option>
+                          </select>
+                        </div>
+                      )}
 
                       {/* HOD / Admin / Industry Year & Section Filters */}
                       {(isHOD || isAdmin || isIndustry) && (
@@ -447,6 +462,7 @@ export function UsersView({
                           {isAdvisor && <TH>Email</TH>}
                           {!isAdvisor && <TH>{isAdmin || isIndustry ? 'Department' : 'Section / Class'}</TH>}
                           {isIndustry && <TH>Class / Section</TH>}
+                          <TH>Placement</TH>
                           <TH className="text-right">Actions</TH>
                         </TR>
                       </THead>
@@ -489,6 +505,13 @@ export function UsersView({
                               return true;
                             })
                             .filter(u => {
+                              if (placementFilter !== 'ALL') {
+                                if (u.role !== 'STUDENT') return false;
+                                const ps = (u as any).placement_status;
+                                if (placementFilter === 'Willing' && ps !== 'Willing') return false;
+                                if (placementFilter === 'Unwilling' && ps !== 'Unwilling') return false;
+                                if (placementFilter === 'Unset' && (ps === 'Willing' || ps === 'Unwilling')) return false;
+                              }
                               if (!searchTerm) return true;
                               const query = searchTerm.toLowerCase();
                               return u.full_name?.toLowerCase().includes(query) || (u.register_number || u.username).toLowerCase().includes(query) || u.department_name?.toLowerCase().includes(query);
@@ -561,6 +584,25 @@ export function UsersView({
                                       </span>
                                     </TD>
                                   )}
+                                  <TD>
+                                    {u.role === 'STUDENT' ? (
+                                      (u as any).placement_status === 'Willing' ? (
+                                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                          Willing
+                                        </span>
+                                      ) : (u as any).placement_status === 'Unwilling' ? (
+                                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-200">
+                                          Unwilling
+                                        </span>
+                                      ) : (
+                                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-zinc-100 text-zinc-600 border border-zinc-200">
+                                          Not Set
+                                        </span>
+                                      )
+                                    ) : (
+                                      <span className="text-xs text-zinc-400">—</span>
+                                    )}
+                                  </TD>
                                   <TD className="text-right">
                                     <div className="flex justify-end items-center gap-1.5 flex-wrap">
                                       {(isAdvisor || isHOD || isAdmin) && u.role === 'STUDENT' && (u.status === 'PENDING_APPROVAL' || (u.is_approved === false && u.status !== 'REJECTED')) && (

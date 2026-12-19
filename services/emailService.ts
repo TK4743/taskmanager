@@ -2090,11 +2090,17 @@ export async function triggerManualTaskPendingReminders(
         c.name as class_name
       FROM users u
       JOIN classes c ON c.id = u.class_id
+      LEFT JOIN student_profiles sp ON sp.user_id = u.id
       WHERE u.role = 'STUDENT'
         AND COALESCE(u.is_approved, true) = true
         AND COALESCE(u.is_active, true) = true
         AND COALESCE(u.status, 'ACTIVE') = 'ACTIVE'
         AND u.class_id = ANY($1::uuid[])
+        AND (
+          $3::text = 'ALL'
+          OR ($3::text = 'PLACEMENT_WILLING' AND sp.placement_status = 'Willing')
+          OR ($3::text = 'PLACEMENT_UNWILLING' AND sp.placement_status = 'Unwilling')
+        )
         AND u.email IS NOT NULL 
         AND TRIM(u.email) != ''
         AND NOT (
@@ -2125,7 +2131,7 @@ export async function triggerManualTaskPendingReminders(
           )
         )
       ORDER BY c.name ASC, u.register_number ASC
-    `, [targetClassIds, taskId]);
+    `, [targetClassIds, taskId, task.target_audience || 'ALL']);
 
     const students = studentsRes.rows;
     if (students.length === 0) {

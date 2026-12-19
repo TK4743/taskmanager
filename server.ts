@@ -2846,43 +2846,48 @@ async function startServer() {
     let usersRes;
     if (req.user.role === 'SUPREME_ADMIN') {
       usersRes = await pool.query(`
-        SELECT u.*, d.name as department_name, c.name as class_name, c.year as class_year
+        SELECT u.*, d.name as department_name, c.name as class_name, c.year as class_year, sp.placement_status
         FROM users u
         LEFT JOIN departments d ON u.department_id = d.id
         LEFT JOIN classes c ON u.class_id = c.id
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
         WHERE u.role != 'SUPREME_ADMIN'
         ORDER BY u.role ASC, c.year ASC NULLS LAST, c.name ASC NULLS LAST, u.register_number ASC NULLS LAST, u.full_name ASC
       `);
     } else if (req.user.role === 'HOD') {
       usersRes = await pool.query(`
-        SELECT u.*, c.name as class_name, c.year as class_year
+        SELECT u.*, c.name as class_name, c.year as class_year, sp.placement_status
         FROM users u
         LEFT JOIN classes c ON u.class_id = c.id
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
         WHERE u.department_id = $1 AND u.role != 'SUPREME_ADMIN'
         ORDER BY u.role ASC, c.year ASC NULLS LAST, c.name ASC NULLS LAST, u.register_number ASC NULLS LAST, u.full_name ASC
       `, [req.user.department_id]);
     } else if (req.user.role === 'CLASS_ADVISOR' || req.user.role === 'STUDENT') {
       usersRes = await pool.query(`
-        SELECT u.*, c.name as class_name
+        SELECT u.*, c.name as class_name, sp.placement_status
         FROM users u
         LEFT JOIN classes c ON u.class_id = c.id
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
         WHERE u.class_id = $1 AND u.role = 'STUDENT'
         ORDER BY u.register_number ASC, u.full_name ASC
       `, [req.user.class_id]);
     } else if (isFacultyUser(req.user)) {
       usersRes = await pool.query(`
-        SELECT u.*, c.name as class_name, c.year as class_year
+        SELECT u.*, c.name as class_name, c.year as class_year, sp.placement_status
         FROM users u
         LEFT JOIN classes c ON u.class_id = c.id
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
         WHERE u.department_id = $1 AND u.role = 'STUDENT'
         ORDER BY c.year ASC NULLS LAST, c.name ASC NULLS LAST, u.register_number ASC NULLS LAST, u.full_name ASC
       `, [req.user.department_id]);
     } else if (isIndustryUser(req.user)) {
       usersRes = await pool.query(`
-        SELECT u.*, d.name as department_name, c.name as class_name, c.year as class_year
+        SELECT u.*, d.name as department_name, c.name as class_name, c.year as class_year, sp.placement_status
         FROM users u
         LEFT JOIN departments d ON u.department_id = d.id
         LEFT JOIN classes c ON u.class_id = c.id
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
         WHERE u.role = 'STUDENT' AND u.is_active = true
         ORDER BY c.year ASC NULLS LAST, c.name ASC NULLS LAST, u.register_number ASC NULLS LAST, u.full_name ASC
       `);
@@ -2906,6 +2911,7 @@ async function startServer() {
       class_name: u.class_name,
       is_approved: u.is_approved !== false,
       status: u.status || 'ACTIVE',
+      placement_status: u.placement_status || null,
       rejection_reason: isRegStudent ? undefined : (u.rejection_reason || null),
       created_at: u.created_at,
     }));
@@ -4127,11 +4133,17 @@ async function startServer() {
           c.name as class_name
         FROM users u
         JOIN classes c ON c.id = u.class_id
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
         WHERE u.role = 'STUDENT'
           AND COALESCE(u.is_approved, true) = true
           AND COALESCE(u.is_active, true) = true
           AND COALESCE(u.status, 'ACTIVE') = 'ACTIVE'
           AND u.class_id = ANY($1::uuid[])
+          AND (
+            $3::text = 'ALL'
+            OR ($3::text = 'PLACEMENT_WILLING' AND sp.placement_status = 'Willing')
+            OR ($3::text = 'PLACEMENT_UNWILLING' AND sp.placement_status = 'Unwilling')
+          )
           AND NOT (
             EXISTS (
               SELECT 1 FROM task_submissions ts
@@ -4160,7 +4172,7 @@ async function startServer() {
             )
           )
         ORDER BY c.name ASC, u.register_number ASC
-      `, [targetClassIds, taskId]);
+      `, [targetClassIds, taskId, task.target_audience || 'ALL']);
 
       res.json({
         task: {

@@ -100,6 +100,7 @@ export function DashboardView({
   const [analyzerTaskFilter, setAnalyzerTaskFilter] = useState('');
   const [analyzerStatusFilter, setAnalyzerStatusFilter] = useState<'ALL' | 'COMPLETED' | 'PENDING' | 'NOT_PARTICIPATING'>('ALL');
   const [analyzerGenderFilter, setAnalyzerGenderFilter] = useState<'ALL' | 'BOYS' | 'GIRLS'>('ALL');
+  const [analyzerPlacementFilter, setAnalyzerPlacementFilter] = useState<'ALL' | 'Willing' | 'Unwilling' | 'Unset'>('ALL');
   const [adminDeptFilter, setAdminDeptFilter] = useState('');
 
   // ── UnifiedAnalyzer Subcomponent ──
@@ -117,6 +118,7 @@ export function DashboardView({
       filteredRows: filtered,
       scopeStats,
       cardStats,
+      classStrengthStats,
     } = useMemo(() => computeAnalyzerData({
       role,
       users,
@@ -131,11 +133,12 @@ export function DashboardView({
       analyzerTaskFilter,
       analyzerGenderFilter,
       analyzerStatusFilter,
+      analyzerPlacementFilter,
     }), [
       role, users, tasks, submissions, classes,
       user?.department_id, user?.class_id, myClass?.id,
       adminDeptFilter, analyzerClassFilter, analyzerYearFilter,
-      analyzerTaskFilter, analyzerGenderFilter, analyzerStatusFilter,
+      analyzerTaskFilter, analyzerGenderFilter, analyzerStatusFilter, analyzerPlacementFilter,
     ]);
 
     return (
@@ -246,6 +249,18 @@ export function DashboardView({
               <option value="NOT_PARTICIPATING">Not Interested</option>
             </Select>
           </div>
+          <div>
+            <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-1.5 block">Placement</label>
+            <Select
+              value={analyzerPlacementFilter}
+              onChange={e => setAnalyzerPlacementFilter(e.target.value as any)}
+            >
+              <option value="ALL">All Placement</option>
+              <option value="Willing">Willing</option>
+              <option value="Unwilling">Unwilling</option>
+              <option value="Unset">Not Set</option>
+            </Select>
+          </div>
         </div>
 
         {/* Separate Gender Breakdown Cards */}
@@ -253,23 +268,22 @@ export function DashboardView({
           <div className="bg-white p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-xs">
             <div>
               <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Total Students</p>
-              <p className="text-xl sm:text-2xl font-black text-zinc-900 mt-0.5">{cardStats.total}</p>
+              <p className="text-xl sm:text-2xl font-black text-zinc-900 mt-0.5">{classStrengthStats.total}</p>
             </div>
             <div className="text-left sm:text-right text-[11px] sm:text-xs font-semibold text-zinc-600 space-y-0.5">
-              <p className="bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded-md flex items-center sm:justify-end gap-1"><UserIcon size={11} /> Boys: {cardStats.boysTotal}</p>
-              <p className="bg-pink-50 text-pink-700 px-1.5 py-0.5 rounded-md flex items-center sm:justify-end gap-1"><UserIcon size={11} /> Girls: {cardStats.girlsTotal}</p>
+              <p className="bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded-md flex items-center sm:justify-end gap-1"><UserIcon size={11} /> Boys: {classStrengthStats.boysTotal}</p>
+              <p className="bg-pink-50 text-pink-700 px-1.5 py-0.5 rounded-md flex items-center sm:justify-end gap-1"><UserIcon size={11} /> Girls: {classStrengthStats.girlsTotal}</p>
             </div>
           </div>
 
           <div className="bg-white dark:bg-[#18181c] p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-indigo-200 dark:border-indigo-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-xs">
             <div>
-              <p className="text-[9px] sm:text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">Responded</p>
-              <p className="text-xl sm:text-2xl font-black text-indigo-700 dark:text-indigo-300 mt-0.5">{cardStats.responded}</p>
-              <span className="text-[9px] font-semibold text-indigo-500 dark:text-indigo-400">Interested</span>
+              <p className="text-[9px] sm:text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">Assigned</p>
+              <p className="text-xl sm:text-2xl font-black text-indigo-700 dark:text-indigo-300 mt-0.5">{cardStats.total}</p>
             </div>
             <div className="text-left sm:text-right text-[11px] sm:text-xs font-semibold space-y-0.5">
-              <p className="bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-1.5 py-0.5 rounded-md flex items-center sm:justify-end gap-1"><UserIcon size={11} /> Boys: {cardStats.boysResponded}</p>
-              <p className="bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-1.5 py-0.5 rounded-md flex items-center sm:justify-end gap-1"><UserIcon size={11} /> Girls: {cardStats.girlsResponded}</p>
+              <p className="bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-1.5 py-0.5 rounded-md flex items-center sm:justify-end gap-1"><UserIcon size={11} /> Boys: {cardStats.boysTotal}</p>
+              <p className="bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-1.5 py-0.5 rounded-md flex items-center sm:justify-end gap-1"><UserIcon size={11} /> Girls: {cardStats.girlsTotal}</p>
             </div>
           </div>
 
@@ -331,6 +345,8 @@ export function DashboardView({
                 data={tasks.filter(t => {
                   const isDeptMatch = !currentDeptId || t.department_id?.toString() === currentDeptId || !t.department_id;
                   if (!isDeptMatch) return false;
+                  if (analyzerPlacementFilter === 'Willing' && (t as any).target_audience !== 'PLACEMENT_WILLING') return false;
+                  if (analyzerPlacementFilter === 'Unwilling' && (t as any).target_audience !== 'PLACEMENT_UNWILLING') return false;
                   if (currentClassId) return !(t.class_ids || []).length || (t.class_ids || []).some(cid => cid.toString() === currentClassId);
                   return true;
                 }).slice(0, 10).map(t => {

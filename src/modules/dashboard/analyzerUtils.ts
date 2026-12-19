@@ -18,6 +18,7 @@ export interface AnalyzerFilterParams {
   analyzerTaskFilter?: string;
   analyzerGenderFilter: GenderFilter;
   analyzerStatusFilter: StatusFilter;
+  analyzerPlacementFilter?: 'ALL' | 'Willing' | 'Unwilling' | 'Unset';
 }
 
 export interface EnrichedAnalyzerStudent extends User {
@@ -53,6 +54,7 @@ export interface AnalyzerSnapshot {
   filteredRows: EnrichedAnalyzerStudent[];
   scopeStats: GenderCohortStats;
   cardStats: GenderCohortStats;
+  classStrengthStats: GenderCohortStats;
 }
 
 const FEMALE_TOKENS = new Set(['FEMALE', 'GIRLS', 'GIRL', 'F']);
@@ -68,7 +70,14 @@ export function getStudentGender(student: Pick<User, 'gender'> | any): Normalize
 /**
  * Check whether a task applies to a given student based on class and department assignment.
  */
-export function isStudentAssignedToTask(student: Pick<User, 'class_id' | 'department_id'>, task: Task): boolean {
+export function isStudentAssignedToTask(student: Pick<User, 'class_id' | 'department_id'> & { placement_status?: string | null }, task: Task): boolean {
+  const audience = (task as any).target_audience;
+  if (audience === 'PLACEMENT_WILLING' && student.placement_status !== 'Willing') {
+    return false;
+  }
+  if (audience === 'PLACEMENT_UNWILLING' && student.placement_status !== 'Unwilling') {
+    return false;
+  }
   const taskClassIds = Array.isArray(task.class_ids) ? task.class_ids : [];
   if (taskClassIds.length > 0) {
     return taskClassIds.some(cid => String(cid) === String(student.class_id));
@@ -163,6 +172,7 @@ export function computeAnalyzerData(params: AnalyzerFilterParams): AnalyzerSnaps
     analyzerTaskFilter = '',
     analyzerGenderFilter,
     analyzerStatusFilter,
+    analyzerPlacementFilter = 'ALL',
   } = params;
 
   const isGlobal = role === 'SUPREME_ADMIN';
@@ -189,8 +199,8 @@ export function computeAnalyzerData(params: AnalyzerFilterParams): AnalyzerSnaps
     ? tasks.find(t => getTaskId(t) === String(analyzerTaskFilter))
     : undefined;
 
-  // 1. Scope student roster by role, department, year, class, and selected event eligibility.
-  const scopedUsers = users.filter(u => {
+  // 1. Scope student roster by role, department, year, class (without selectedTask filter) for Total Students card.
+  const classRosterUsers = users.filter(u => {
     if (u.role !== 'STUDENT') return false;
     if (isCls) {
       if (String(u.class_id || '') !== String(currentClassId || '')) return false;
@@ -207,6 +217,11 @@ export function computeAnalyzerData(params: AnalyzerFilterParams): AnalyzerSnaps
       if (String(studentClass?.year || '') !== String(analyzerYearFilter)) return false;
     }
 
+    return true;
+  });
+
+  // 1b. Scope student roster by selected event eligibility.
+  const scopedUsers = classRosterUsers.filter(u => {
     if (selectedTask) {
       const userSubs = subsByUser.get(String(u.id)) || [];
       const hasTaskSub = userSubs.some(s => String(s.task_id) === String(analyzerTaskFilter));
@@ -300,8 +315,17 @@ export function computeAnalyzerData(params: AnalyzerFilterParams): AnalyzerSnaps
     };
   });
 
-  // 3. Apply shared gender filter BEFORE deriving all 4 card counts and visualizations.
-  const genderCohort = scopeStudents.filter(s => matchesGenderFilter(s.normalizedGender, analyzerGenderFilter));
+  // 3. Apply shared gender & placement filters BEFORE deriving all 4 card counts and visualizations.
+  const genderCohort = scopeStudents.filter(s => {
+    if (!matchesGenderFilter(s.normalizedGender, analyzerGenderFilter)) return false;
+    if (analyzerPlacementFilter !== 'ALL') {
+      const ps = (s as any).placement_status;
+      if (analyzerPlacementFilter === 'Willing' && ps !== 'Willing') return false;
+      if (analyzerPlacementFilter === 'Unwilling' && ps !== 'Unwilling') return false;
+      if (analyzerPlacementFilter === 'Unset' && (ps === 'Willing' || ps === 'Unwilling')) return false;
+    }
+    return true;
+  });
 
   // 4. Apply status filter within the gender-filtered cohort for table rows & status pills.
   const filteredRows = genderCohort.filter(s => {
@@ -317,5 +341,20 @@ export function computeAnalyzerData(params: AnalyzerFilterParams): AnalyzerSnaps
     filteredRows,
     scopeStats: summarizeCohort(scopeStudents),
     cardStats: summarizeCohort(genderCohort),
+    classStrengthStats: summarizeCohort(
+      classRosterUsers
+        .map(u => {
+          const g = String(u.gender || '').trim().toUpperCase();
+          const normalizedGender = ((g === 'M' || g === 'MALE' || g === 'BOY' || g === 'BOYS') ? 'BOYS' : (g === 'F' || g === 'FEMALE' || g === 'GIRL' || g === 'GIRLS') ? 'GIRLS' : 'UNKNOWN') as NormalizedGender;
+          return {
+            ...u,
+            normalizedGender,
+            isDone: false,
+            isResponded: false,
+            isSkipped: false,
+          } as EnrichedAnalyzerStudent;
+        })
+        .filter(s => matchesGenderFilter(s.normalizedGender, analyzerGenderFilter))
+    ),
   };
 }
