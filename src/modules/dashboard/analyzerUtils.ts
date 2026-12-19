@@ -344,8 +344,9 @@ export function computeAnalyzerData(params: AnalyzerFilterParams): AnalyzerSnaps
     classStrengthStats: summarizeCohort(
       classRosterUsers
         .map(u => {
-          const g = String(u.gender || '').trim().toUpperCase();
-          const normalizedGender = ((g === 'M' || g === 'MALE' || g === 'BOY' || g === 'BOYS') ? 'MALE' : (g === 'F' || g === 'FEMALE' || g === 'GIRL' || g === 'GIRLS') ? 'FEMALE' : 'UNKNOWN') as NormalizedGender;
+          // Use the single shared normalization rule (unknown → MALE) so
+          // class-strength totals always match the dashboard cards.
+          const normalizedGender = getStudentGender(u);
           return {
             ...u,
             normalizedGender,

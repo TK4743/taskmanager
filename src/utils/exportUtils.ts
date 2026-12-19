@@ -35,10 +35,14 @@ export interface ExportContext {
   abortScreenshotDownloadRef?: { current: boolean };
 }
 
+import { getStudentGender as normalizeStudentGender } from '../modules/dashboard/analyzerUtils';
+
+// Single source of truth: reuse the dashboard analyzer's normalization rule
+// (female tokens = FEMALE/GIRLS/GIRL/F, everything else -> MALE) so exports,
+// dashboard cards, and backend stats always agree.
 export const getStudentGender = (student: any): 'MALE' | 'FEMALE' => {
-  const g = (student?.gender || student?.student_gender || '').toUpperCase();
-  if (['FEMALE', 'GIRLS', 'GIRL', 'F'].includes(g)) return 'FEMALE';
-  return 'MALE';
+  const raw = student?.gender || student?.student_gender;
+  return raw ? normalizeStudentGender({ gender: raw }) : 'MALE';
 };
 
 export const isStudentGenderMatch = (student: any, filter?: 'ALL' | 'BOYS' | 'GIRLS'): boolean => {

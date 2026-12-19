@@ -2909,12 +2909,13 @@ export async function sendGroupSummary(
       cStat.commits += commits;
 
       const genderUpper = r.gender ? String(r.gender).toUpperCase() : '';
-      const isBoy = ['MALE', 'BOYS', 'BOY', 'M'].includes(genderUpper);
       const isGirl = ['FEMALE', 'GIRLS', 'GIRL', 'F'].includes(genderUpper);
+      const isBoy = !isGirl; // Unified rule: unknown gender counts as boy
 
       cStat.totalStudents++;
-      if (isBoy) cStat.boysCount++;
-      else if (isGirl) cStat.girlsCount++;
+      // Unified rule: female tokens -> girls; everything else (incl. unknown) -> boys.
+      if (isGirl) cStat.girlsCount++;
+      else cStat.boysCount++;
 
       if (solves > 0) {
         cStat.activeSolvers++;

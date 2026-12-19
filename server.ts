@@ -3311,6 +3311,17 @@ async function startServer() {
       AND COALESCE(u.status, 'ACTIVE') = 'ACTIVE'
     `;
 
+    // CONSISTENCY: submission counts must respect the task's target_audience (matching the
+    // targets query) — otherwise out-of-audience submissions inflate counts
+    // (e.g. "18 / 16 submitted" on a PLACEMENT_WILLING task).
+    const audienceMatchSql = `
+      AND (
+        COALESCE(t.target_audience, 'ALL') = 'ALL'
+        OR (t.target_audience = 'PLACEMENT_WILLING' AND sp.placement_status = 'Willing')
+        OR (t.target_audience = 'PLACEMENT_UNWILLING' AND sp.placement_status = 'Unwilling')
+      )
+    `;
+
     const [countsRes, targetsRes] = await Promise.all([
       pool.query(`
         WITH active_team_members AS (
@@ -3328,10 +3339,12 @@ async function startServer() {
           FROM task_submissions ts
           JOIN tasks t ON t.id = ts.task_id
           JOIN users u ON ts.user_id = u.id
+          LEFT JOIN student_profiles sp ON sp.user_id = u.id
           LEFT JOIN classes c ON u.class_id = c.id
           WHERE ts.task_id = ANY($1::uuid[])
             AND ${activeStudentSql}
             AND ts.status IN ('SUBMITTED', 'VERIFIED')
+            AND ${audienceMatchSql}
             AND ${taskScopeMatchSql}
             ${viewerFilterSql}
           UNION
@@ -3340,10 +3353,12 @@ async function startServer() {
           JOIN tasks t ON t.id = tm.task_id
           JOIN active_team_members atm ON atm.team_id = tm.id
           JOIN users u ON atm.student_id = u.id
+          LEFT JOIN student_profiles sp ON sp.user_id = u.id
           LEFT JOIN classes c ON u.class_id = c.id
           WHERE tm.task_id = ANY($1::uuid[])
             AND ${activeStudentSql}
             AND tm.status != 'REJECTED'
+            AND ${audienceMatchSql}
             AND (
               tm.status IN ('SUBMITTED', 'APPROVED', 'VERIFIED')
               OR EXISTS (
@@ -5469,8 +5484,9 @@ async function startServer() {
     let totalGirls = 0;
     students.forEach(s => {
       const g = (s.gender || '').toUpperCase();
-      if (['MALE', 'BOYS', 'BOY', 'M'].includes(g)) totalBoys++;
-      else if (['FEMALE', 'GIRLS', 'GIRL', 'F'].includes(g)) totalGirls++;
+      // Unified rule: female tokens -> girls; everything else (incl. unknown) -> boys.
+      if (['FEMALE', 'GIRLS', 'GIRL', 'F'].includes(g)) totalGirls++;
+      else totalBoys++;
     });
 
     const [allSubsRes, countsRes] = await Promise.all([
@@ -5501,9 +5517,9 @@ async function startServer() {
           count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'SUBMITTED') as pending_reviews,
           count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'VERIFIED') as verified_submissions,
           count(*) FILTER (WHERE ts.status = 'REJECTED') as rejected_submissions,
-          count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'VERIFIED' AND UPPER(u.gender) IN ('MALE', 'BOYS', 'BOY', 'M')) as boys_verified,
+          count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'VERIFIED' AND UPPER(COALESCE(u.gender, '')) NOT IN ('FEMALE', 'GIRLS', 'GIRL', 'F')) as boys_verified,
           count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'VERIFIED' AND UPPER(u.gender) IN ('FEMALE', 'GIRLS', 'GIRL', 'F')) as girls_verified,
-          count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'SUBMITTED' AND UPPER(u.gender) IN ('MALE', 'BOYS', 'BOY', 'M')) as boys_pending,
+          count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'SUBMITTED' AND UPPER(COALESCE(u.gender, '')) NOT IN ('FEMALE', 'GIRLS', 'GIRL', 'F')) as boys_pending,
           count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'SUBMITTED' AND UPPER(u.gender) IN ('FEMALE', 'GIRLS', 'GIRL', 'F')) as girls_pending
         FROM task_submissions ts
         JOIN users u ON ts.user_id = u.id
@@ -7133,8 +7149,9 @@ async function startServer() {
     let totalGirls = 0;
     students.forEach((s: any) => {
       const g = (s.gender || '').toUpperCase();
-      if (['MALE', 'BOYS', 'BOY', 'M'].includes(g)) totalBoys++;
-      else if (['FEMALE', 'GIRLS', 'GIRL', 'F'].includes(g)) totalGirls++;
+      // Unified rule: female tokens -> girls; everything else (incl. unknown) -> boys.
+      if (['FEMALE', 'GIRLS', 'GIRL', 'F'].includes(g)) totalGirls++;
+      else totalBoys++;
     });
 
     const [allAdvisorSubsRes, countsRes] = await Promise.all([
@@ -7165,7 +7182,7 @@ async function startServer() {
           count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'SUBMITTED') as submitted_count,
           count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'VERIFIED') as verified_count,
           count(*) FILTER (WHERE ts.status = 'REJECTED') as rejected_count,
-          count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'VERIFIED' AND UPPER(u.gender) IN ('MALE', 'BOYS', 'BOY', 'M')) as boys_verified,
+          count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'VERIFIED' AND UPPER(COALESCE(u.gender, '')) NOT IN ('FEMALE', 'GIRLS', 'GIRL', 'F')) as boys_verified,
           count(DISTINCT ts.user_id) FILTER (WHERE ts.status = 'VERIFIED' AND UPPER(u.gender) IN ('FEMALE', 'GIRLS', 'GIRL', 'F')) as girls_verified
         FROM task_submissions ts
         JOIN users u ON ts.user_id = u.id
@@ -7993,7 +8010,7 @@ async function startServer() {
     if (user.password && (user.password.startsWith('$2a$') || user.password.startsWith('$2b$') || user.password.startsWith('$2y$'))) {
       isMatch = await bcrypt.compare(currentPassword, user.password);
     } else {
-      isMatch = (currentPassword === user.password);
+      isMatch = false; // SECURITY: plaintext password comparison removed — bcrypt only
     }
 
     if (!isMatch) {
@@ -11310,10 +11327,10 @@ async function startServer() {
     // Authenticate via cron secret or admin JWT
     const cronSecret = process.env.CRON_SECRET;
     const authHeader = req.headers.authorization || (req.headers['x-cron-secret'] as string);
-    const querySecret = (req.query?.secret || req.query?.cron_secret) as string;
+    // SECURITY: query-param secrets removed — they leak into Vercel function logs
     let authorized = false;
 
-    if (cronSecret && (authHeader === cronSecret || authHeader === `Bearer ${cronSecret}` || querySecret === cronSecret)) {
+    if (cronSecret && (authHeader === cronSecret || authHeader === `Bearer ${cronSecret}`)) {
       authorized = true;
     } else if (authHeader && authHeader.startsWith('Bearer ')) {
       try {
@@ -11325,7 +11342,8 @@ async function startServer() {
       } catch (_) {}
     }
 
-    if (!authorized && process.env.NODE_ENV === 'production' && !process.env.VERCEL) {
+    // SECURITY: deny by default in ALL environments (no production-only bypass)
+    if (!authorized) {
       return res.status(401).json({ error: 'Unauthorized: Admin token or CRON_SECRET required' });
     }
 
@@ -11909,13 +11927,55 @@ async function startServer() {
     }
   };
 
+  // SECURITY helper: verify the authenticated staff user is authorized to view a target
+  // student's assessment records. Advisors/coordinators are class-scoped, HOD/faculty are
+  // department-scoped, Supreme Admin is unrestricted, and Industry accounts are denied.
+  const assertStaffCanViewStudentAssessment = async (
+    staffUser: any,
+    targetUserId: string
+  ): Promise<{ ok: boolean; status?: number; error?: string }> => {
+    if (isIndustryUser(staffUser)) {
+      return { ok: false, status: 403, error: 'Forbidden: Industry accounts cannot view individual assessment records' };
+    }
+    const scopeRes = await pool.query(
+      `SELECT class_id, department_id FROM users WHERE id = $1 AND role = 'STUDENT' LIMIT 1`,
+      [targetUserId]
+    );
+    const target = scopeRes.rows[0];
+    if (!target) return { ok: false, status: 404, error: 'Student not found' };
+
+    const isAdvisorScope = staffUser.role === 'CLASS_ADVISOR' || (staffUser.role === 'STUDENT' && staffUser.is_coordinator);
+    if (isAdvisorScope) {
+      if (!staffUser.class_id || String(target.class_id) !== String(staffUser.class_id)) {
+        return { ok: false, status: 403, error: 'Forbidden: Student does not belong to your class' };
+      }
+      return { ok: true };
+    }
+    if (staffUser.role === 'HOD' || isFacultyUser(staffUser)) {
+      if (!staffUser.department_id || String(target.department_id) !== String(staffUser.department_id)) {
+        return { ok: false, status: 403, error: 'Forbidden: Student does not belong to your department' };
+      }
+      return { ok: true };
+    }
+    if (staffUser.role === 'SUPREME_ADMIN') return { ok: true };
+    return { ok: false, status: 403, error: 'Forbidden' };
+  };
   // 6. Retrieve Student's Latest Assessment Profile per Track
   app.get('/api/assessment/my-latest', authenticate, asyncHandler(async (req: any, res: any) => {
-    const targetUserId = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || req.user.id);
+    // SECURITY: Students always see only their own data. Staff must pass an explicit user_id
+    // and the target student must fall within the staff member's authorized scope.
+    const targetUserId: string | null = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || null);
     const trackType = req.query.track;
 
     if (!targetUserId) {
       return res.json({ success: true, assessment: null });
+    }
+
+    if (req.user.role !== 'STUDENT') {
+      const scopeCheck = await assertStaffCanViewStudentAssessment(req.user, String(targetUserId));
+      if (!scopeCheck.ok) {
+        return res.status(scopeCheck.status!).json({ error: scopeCheck.error });
+      }
     }
 
     let query = `SELECT * FROM student_assessments WHERE user_id = $1`;
@@ -11933,15 +11993,19 @@ async function startServer() {
 
   // 6b. Retrieve All Assessment Marks & Attempt History for Students
   app.get('/api/assessment/my-results', authenticate, asyncHandler(async (req: any, res: any) => {
-    // SECURITY: Students always see only their own data. Staff must pass an explicit user_id.
-    const targetUserId = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || null);
+    // SECURITY: Students always see only their own data. Staff must pass an explicit user_id
+    // and the target student must fall within the staff member's authorized scope.
+    const targetUserId: string | null = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || null);
 
     if (!targetUserId) {
       return res.status(400).json({ error: 'user_id query parameter is required for staff' });
     }
 
-    if (!targetUserId) {
-      return res.json({ success: true, assessments: [], metrics: null });
+    if (req.user.role !== 'STUDENT') {
+      const scopeCheck = await assertStaffCanViewStudentAssessment(req.user, String(targetUserId));
+      if (!scopeCheck.ok) {
+        return res.status(scopeCheck.status!).json({ error: scopeCheck.error });
+      }
     }
 
     const result = await pool.query(`
@@ -12039,11 +12103,19 @@ async function startServer() {
 
   // 7. Personalized AI Remedial Recommendations Engine (Curated Videos, Formulas, Quizzes)
   app.get('/api/assessment/remedial-plan', authenticate, asyncHandler(async (req: any, res: any) => {
-    // SECURITY: Students always see only their own data. Staff must pass an explicit user_id.
-    const targetUserId = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || null);
+    // SECURITY: Students always see only their own data. Staff must pass an explicit user_id
+    // and the target student must fall within the staff member's authorized scope.
+    const targetUserId: string | null = req.user.role === 'STUDENT' ? req.user.id : (req.query.user_id || null);
 
     if (!targetUserId) {
       return res.status(400).json({ error: 'user_id query parameter is required for staff' });
+    }
+
+    if (req.user.role !== 'STUDENT') {
+      const scopeCheck = await assertStaffCanViewStudentAssessment(req.user, String(targetUserId));
+      if (!scopeCheck.ok) {
+        return res.status(scopeCheck.status!).json({ error: scopeCheck.error });
+      }
     }
 
     // Curated Knowledge Repository for Remedial Plans

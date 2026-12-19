@@ -9,6 +9,7 @@ import { StatusDropdown } from '../common/StatusDropdown';
 import { Button } from '../ui/Button';
 import { cn } from '../../lib/utils';
 import type { User, Department, Class, Task } from '../../types';
+import { getStudentGender as normalizeStudentGender } from '../../modules/dashboard/analyzerUtils';
 
 export interface ReportFiltersState {
   departmentId?: string;
@@ -84,9 +85,11 @@ export function ExportModal({
     if (!show) onClose();
   };
 
+  // Use the shared normalization rule (unknown -> MALE) so the modal's
+  // Boys/Girls counts match the dashboard cards and Excel exports.
   const getStudentGender = (userId: string | number): string => {
     const u = users.find(usr => String(usr.id) === String(userId));
-    return u?.gender || 'NOT_SPECIFIED';
+    return u ? normalizeStudentGender(u) : 'NOT_SPECIFIED';
   };
 
   return (

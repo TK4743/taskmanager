@@ -9,11 +9,11 @@ coverage/
 *.sql
 !db/schema.sql
 scratch_*.js
-!backups/
-!backups/*.json
-!backups/tasks/
-!backups/tasks/*.zip
-!backups/tasks/.gitkeep
+backups/
+
+
+
+
 sih-prep/
 /tasks/
 !src/modules/tasks/**

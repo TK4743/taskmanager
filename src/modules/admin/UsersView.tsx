@@ -101,14 +101,16 @@ export function UsersView({
   };
 
   const resetPassword = async (id: number | string) => {
-    if (!confirm('Reset password to default (welcome123)?')) return;
+    if (!confirm('Generate a new random temporary password for this user? The current password will stop working immediately.')) return;
     try {
       const res = await fetch(`${API_URL}/api/users/${id}/reset-password`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
-        addToast('Password reset to welcome123 successfully', 'success');
+        const data = await res.json().catch(() => ({}));
+        alert(data.message || 'Password reset successfully. Share the new temporary password with the user.');
+        addToast('Password reset successfully — temporary password generated', 'success');
       } else {
         addToast('Failed to reset password', 'error');
       }

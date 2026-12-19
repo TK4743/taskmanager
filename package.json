@@ -24,7 +24,6 @@
   },
   "dependencies": {
     "@capacitor/app": "^6.0.3",
-    "@capacitor/core": "^6.2.4",
     "@capacitor/filesystem": "^6.0.4",
     "@capacitor/share": "^6.0.4",
     "@capacitor/splash-screen": "^6.0.4",
@@ -68,8 +67,6 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@capacitor/android": "^6.2.4",
-    "@capacitor/cli": "^6.2.4",
     "@types/bcryptjs": "^2.4.6",
     "@types/cors": "^2.8.19",
     "@types/estree": "^1.0.9",
