@@ -345,7 +345,7 @@ export function computeAnalyzerData(params: AnalyzerFilterParams): AnalyzerSnaps
       classRosterUsers
         .map(u => {
           const g = String(u.gender || '').trim().toUpperCase();
-          const normalizedGender = ((g === 'M' || g === 'MALE' || g === 'BOY' || g === 'BOYS') ? 'BOYS' : (g === 'F' || g === 'FEMALE' || g === 'GIRL' || g === 'GIRLS') ? 'GIRLS' : 'UNKNOWN') as NormalizedGender;
+          const normalizedGender = ((g === 'M' || g === 'MALE' || g === 'BOY' || g === 'BOYS') ? 'MALE' : (g === 'F' || g === 'FEMALE' || g === 'GIRL' || g === 'GIRLS') ? 'FEMALE' : 'UNKNOWN') as NormalizedGender;
           return {
             ...u,
             normalizedGender,

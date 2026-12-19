@@ -148,7 +148,7 @@ export function DashboardView({
           <p className="text-xs font-medium text-zinc-500 mt-1">Track student progress and events by class and gender</p>
         </div>
 
-        <div className="px-6 py-4 grid grid-cols-1 md:grid-cols-5 gap-4 bg-white border-b border-zinc-200">
+        <div className="px-6 py-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 bg-white border-b border-zinc-200">
           {isGlobal && (
             <div>
               <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-1.5 block">Departments</label>
