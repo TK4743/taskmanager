@@ -2806,7 +2806,7 @@ export async function sendGroupSummary(
     // Query 2: All students with today's coding stats and targets
     const [tasksRes, studentProgressRes] = await Promise.all([
       pool.query(`
-        SELECT t.id, t.title, t.category, t.deadline, t.status,
+        SELECT t.id, t.title, t.category, t.deadline, t.status, COALESCE(t.target_audience, 'ALL') as target_audience,
                COUNT(DISTINCT tc.class_id) as class_count,
                COUNT(DISTINCT ts.id) FILTER (WHERE ts.status IN ('SUBMITTED', 'VERIFIED')) as completed_count
         FROM tasks t
@@ -2814,7 +2814,7 @@ export async function sendGroupSummary(
         LEFT JOIN task_submissions ts ON ts.task_id = t.id
         WHERE t.status = 'OPEN' 
           AND (t.deadline IS NULL OR t.deadline >= CURRENT_TIMESTAMP)
-        GROUP BY t.id, t.title, t.category, t.deadline, t.status
+        GROUP BY t.id, t.title, t.category, t.deadline, t.status, t.target_audience
         ORDER BY t.deadline ASC NULLS LAST
         LIMIT 5
       `),
@@ -2988,6 +2988,7 @@ export async function sendGroupSummary(
         ? new Date(t.deadline).toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
         : 'No deadline';
 
+      const targetAudience = t.target_audience || 'ALL';
       const classBreakdownRes = await pool.query(`
         SELECT c.id as class_id, c.name as class_name, c.year,
                COUNT(DISTINCT u.id) as total_students,
@@ -2995,11 +2996,17 @@ export async function sendGroupSummary(
         FROM task_classes tc
         JOIN classes c ON c.id = tc.class_id
         JOIN users u ON u.class_id = c.id AND u.role = 'STUDENT'
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
         LEFT JOIN task_submissions ts ON ts.task_id = tc.task_id AND ts.user_id = u.id AND ts.status IN ('SUBMITTED', 'VERIFIED')
         WHERE tc.task_id = $1
+          AND (
+            $2::text = 'ALL'
+            OR ($2::text = 'PLACEMENT_WILLING' AND sp.placement_status = 'Willing')
+            OR ($2::text = 'PLACEMENT_UNWILLING' AND sp.placement_status = 'Unwilling')
+          )
         GROUP BY c.id, c.name, c.year
         ORDER BY c.year ASC, c.name ASC
-      `, [t.id]);
+      `, [t.id, targetAudience]);
 
       const totalTargeted = classBreakdownRes.rows.reduce((sum, r) => sum + parseInt(r.total_students, 10), 0);
       const totalCompleted = classBreakdownRes.rows.reduce((sum, r) => sum + parseInt(r.completed_count, 10), 0);
@@ -3017,13 +3024,19 @@ export async function sendGroupSummary(
         SELECT u.full_name, u.register_number, c.name as class_name
         FROM users u
         JOIN task_classes tc ON tc.class_id = u.class_id
+        LEFT JOIN student_profiles sp ON sp.user_id = u.id
         LEFT JOIN task_submissions ts ON ts.task_id = tc.task_id AND ts.user_id = u.id AND ts.status IN ('SUBMITTED', 'VERIFIED')
         LEFT JOIN classes c ON c.id = u.class_id
         WHERE tc.task_id = $1
           AND u.role = 'STUDENT'
           AND ts.id IS NULL
+          AND (
+            $2::text = 'ALL'
+            OR ($2::text = 'PLACEMENT_WILLING' AND sp.placement_status = 'Willing')
+            OR ($2::text = 'PLACEMENT_UNWILLING' AND sp.placement_status = 'Unwilling')
+          )
         ORDER BY c.name, u.register_number ASC
-      `, [t.id]);
+      `, [t.id, targetAudience]);
 
       pendingStudentsRes.rows.forEach(p => {
         let classNameFormatted = p.class_name ? String(p.class_name).toUpperCase() : 'Unassigned';
